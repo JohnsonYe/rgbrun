@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describeLocal, setupDynamo } from './localDynamo';
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
-import { Actor, authenticate, login, manageUser } from '../lambda/auth';
+import { Actor, authenticate, listUsers, login, manageUser } from '../lambda/auth';
 import { acceptInvite, invite } from '../lambda/invites';
 import { db, queryAll, table } from '../lambda/store';
 
@@ -15,6 +15,7 @@ const owner: Actor = {
   email: 'owner@example.com', role: 'admin', mustChangePassword: false,
   isRoot: false, version: 'v1', sessionId: 'test',
 };
+const name = 'Zoë 李';
 const newPassword = randomUUID();
 const lastMessage = () => mockSend.mock.calls[mockSend.mock.calls.length - 1][0].input;
 const lastToken = () => lastMessage().Content.Simple.Body.Text.Data.match(/#invite=([A-Za-z0-9_-]{43})/)[1];
@@ -34,26 +35,39 @@ describeLocal('Staff invitations', () => {
 
   it.each(['admin', 'employee'])('invites and activates a %s without temporary access', async role => {
     const email = role + '@example.com';
-    const result = await invite(owner, { email: email.toUpperCase(), role });
-    expect(result).toEqual({ email, role });
+    const result = await invite(owner, { name: '  ' + name + '  ', email: email.toUpperCase(), role });
+    expect(result).toEqual({ name, email, role });
+    expect(await listUsers()).toMatchObject({ invitations: [{ name, email, role }] });
     const token = lastToken();
     expect(lastMessage()).toMatchObject({
       Destination: { ToAddresses: [email] }, FromEmailAddress: process.env.INVITE_FROM,
     });
-    expect(lastMessage().Content.Simple.Body.Text.Data).toContain(process.env.APP_URL + '#invite=' + token);
+    const { Html, Text } = lastMessage().Content.Simple.Body;
+    const url = process.env.APP_URL + '#invite=' + token;
+    for (const part of [Html, Text]) {
+      expect(part.Charset).toBe('UTF-8');
+      expect(part.Data).toContain(name);
+      expect(part.Data).toContain(email);
+      expect(part.Data).toContain(role === 'admin' ? 'Admin' : 'Employee');
+      expect(part.Data).toContain('24 hours');
+      expect(part.Data).toContain(url);
+    }
+    expect(Html.Data).toContain('href="' + url + '"');
     expect(JSON.stringify(await queryAll('INVITE'))).not.toContain(token);
     expect(JSON.stringify(await queryAll('INVITE_TOKEN'))).not.toContain(token);
     await expect(login({ email, password: process.env.EMPLOYEE_INITIAL_PASSWORD })).rejects.toMatchObject({ status: 401 });
     for (const password of [process.env.EMPLOYEE_INITIAL_PASSWORD, 'short']) {
       await expect(acceptInvite({ token, newPassword: password })).rejects.toMatchObject({ status: 400 });
     }
-    const resultLogin = await acceptInvite({ token, newPassword, role: 'admin', email: owner.email });
-    expect(resultLogin.user).toEqual({ email, role, mustChangePassword: false, isRoot: false });
+    const resultLogin = await acceptInvite({ token, newPassword, name: 'Ignored', role: 'admin', email: owner.email });
+    expect(await listUsers()).toMatchObject({ invitations: [] });
+    expect((await listUsers()).users).toContainEqual(resultLogin.user);
+    expect(resultLogin.user).toEqual({ name, email, role, mustChangePassword: false, isRoot: false });
     const actor = await authenticate({ headers: { Authorization: 'Bearer ' + resultLogin.token } });
     expect(actor).toMatchObject(resultLogin.user);
     expect((await login({ email, password: newPassword })).user).toEqual(resultLogin.user);
     await expect(acceptInvite({ token, newPassword })).rejects.toMatchObject({ status: 400 });
-    await expect(invite(owner, { email, role })).rejects.toMatchObject({ status: 409 });
+    await expect(invite(owner, { name, email, role })).rejects.toMatchObject({ status: 409 });
     expect(mockSend).toHaveBeenCalledTimes(1);
     const events = await queryAll('AUDIT');
     expect(events).toContainEqual(expect.objectContaining({ actor: owner.email, action: 'user.invite', target: email }));
@@ -63,9 +77,9 @@ describeLocal('Staff invitations', () => {
 
   it('invalidates previous links on resend and accepts only once under concurrent submissions', async () => {
     const email = 'new@example.com';
-    await invite(owner, { email, role: 'admin' });
+    await invite(owner, { name, email, role: 'admin' });
     const previous = lastToken();
-    await invite(owner, { email: email.toUpperCase(), role: 'employee' });
+    await invite(owner, { name, email: email.toUpperCase(), role: 'employee' });
     const token = lastToken();
     await expect(acceptInvite({ token: previous, newPassword })).rejects.toMatchObject({ status: 400 });
     const results = await Promise.allSettled([
@@ -75,25 +89,45 @@ describeLocal('Staff invitations', () => {
     expect((await login({ email, password: newPassword })).user.role).toBe('employee');
   });
 
-  it('rejects links exactly 48 hours after issue, before physical cleanup', async () => {
+  it('escapes personalized HTML while keeping the plain text readable', async () => {
+    const fullName = "Jo <Lee> & O'Neil";
+    await invite(owner, { name: fullName, email: 'jo&lee@example.com', role: 'admin' });
+    const { Html, Text } = lastMessage().Content.Simple.Body;
+    expect(Html.Data).toContain('Jo &lt;Lee&gt; &amp; O&#39;Neil');
+    expect(Html.Data).toContain('jo&amp;lee@example.com');
+    expect(Text.Data).toContain(fullName);
+    expect(Html.Data).not.toContain(fullName);
+  });
+
+  it('accepts an invitation just before the deadline', async () => {
     const start = Date.now();
     const clock = jest.spyOn(Date, 'now').mockReturnValue(start);
-    await invite(owner, { email: 'expired@example.com', role: 'employee' });
-    clock.mockReturnValue(start + 48 * 3600000);
+    await invite(owner, { name, email: 'valid@example.com', role: 'employee' });
+    clock.mockReturnValue(start + 24 * 3600000 - 1000);
+    expect((await acceptInvite({ token: lastToken(), newPassword })).user).toMatchObject({ name });
+  });
+
+  it('rejects links exactly 24 hours after issue, before physical cleanup', async () => {
+    const start = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start);
+    await invite(owner, { name, email: 'expired@example.com', role: 'employee' });
+    clock.mockReturnValue(start + 24 * 3600000);
+    expect(await listUsers()).toMatchObject({ invitations: expect.not.arrayContaining([expect.objectContaining({ email: 'expired@example.com' })]) });
     await expect(acceptInvite({ token: lastToken(), newPassword })).rejects.toMatchObject({ status: 400 });
   });
 
   it('keeps an employee account created while a link was outstanding', async () => {
     const email = 'fallback@example.com';
-    await invite(owner, { email, role: 'admin' });
-    await manageUser(owner, { action: 'create', email });
+    await invite(owner, { name, email, role: 'admin' });
+    await manageUser(owner, { action: 'create', name, email });
     await expect(acceptInvite({ token: lastToken(), newPassword })).rejects.toMatchObject({ status: 409 });
+    expect(await listUsers()).toMatchObject({ invitations: expect.not.arrayContaining([expect.objectContaining({ email })]) });
     const result = await login({ email, password: process.env.EMPLOYEE_INITIAL_PASSWORD });
     expect(result.user).toMatchObject({ role: 'employee', mustChangePassword: true });
   });
 
   it('keeps the last delivered link usable when the resend fails', async () => {
-    const input = { email: 'resend@example.com', role: 'employee' };
+    const input = { name, email: 'resend@example.com', role: 'employee' };
     jest.spyOn(console, 'error').mockImplementation(() => {});
     await invite(owner, input);
     const original = lastToken();
@@ -104,7 +138,7 @@ describeLocal('Staff invitations', () => {
   });
 
   it('reports delivery failure without leaking the link and allows retry', async () => {
-    const input = { email: 'delivery@example.com', role: 'employee' };
+    const input = { name, email: 'delivery@example.com', role: 'employee' };
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
     mockSend.mockRejectedValueOnce(new Error('SES rejected this address'));
     await expect(invite(owner, input)).rejects.toMatchObject({ status: 502 });

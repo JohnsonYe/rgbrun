@@ -32,12 +32,19 @@ async function openTeam(page, rootInitial, rootPassword) {
   await page.getByRole("link", { name: "Team" }).click();
 }
 
+async function enterStaffDetails(page, name, email) {
+  const fullName = page.getByLabel("Full name", { exact: true });
+  await expect(fullName).toHaveJSProperty("required", true);
+  await fullName.fill(name);
+  await page.getByLabel("Email", { exact: true }).fill(email);
+}
+
 async function addEmployee(page, rootInitial, rootPassword) {
   await openTeam(page, rootInitial, rootPassword);
   await click(page, "Add employee");
-  await page.getByLabel("Email", { exact: true }).fill(employee);
+  await enterStaffDetails(page, "Casey Reed", employee);
   await click(page, "Create employee");
-  await expect(page.getByText(employee, { exact: true })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: employee })).toContainText("Casey Reed");
 }
 
 test("a staff sale records the override, seller and remaining stock", async ({ page, credentials }) => {
@@ -124,15 +131,24 @@ test("an invited admin sets a password using the emailed link", async ({ page, c
   await openTeam(page, credentials.rootInitial, randomUUID());
   await click(page, "Invite by email");
   const address = "lead@example.org";
-  await page.getByLabel("Email", { exact: true }).fill(address);
+  const name = "Morgan Lee";
+  await enterStaffDetails(page, name, address);
   await page.getByLabel("Role", { exact: true }).selectOption("admin");
   await click(page, "Send invitation");
   await expect(page.getByRole("dialog")).toBeHidden();
   expect(credentials.messages).toHaveLength(1);
   const [message] = credentials.messages;
   expect(message.Destination.ToAddresses).toEqual([address]);
-  const link = message.Content.Simple.Body.Text.Data.match(/https:\/\/sales\.example\.com\/(#invite=[a-zA-Z0-9_-]{43})/);
+  const { Text, Html } = message.Content.Simple.Body;
+  for (const body of [Text?.Data, Html?.Data]) {
+    expect(body).toContain(name);
+    expect(body).toContain(address);
+    expect(body).toContain("Admin");
+    expect(body).toContain("24 hours");
+  }
+  const link = Text.Data.match(/https:\/\/sales\.example\.com\/(#invite=[a-zA-Z0-9_-]{43})/);
   expect(link).toBeTruthy();
+  expect(Html.Data).toContain(link[0]);
   const lead = await context.newPage();
   await lead.goto("/" + link[1]);
   await lead.getByLabel("New password", { exact: true }).fill(randomUUID());
@@ -141,4 +157,5 @@ test("an invited admin sets a password using the emailed link", async ({ page, c
   await expect(lead.getByRole("link", { name: "Inventory" })).toBeVisible();
   await lead.getByRole("link", { name: "Team" }).click();
   await expect(lead.getByRole("button", { name: "Add employee" })).toBeVisible();
+  await expect(lead.getByRole("row").filter({ hasText: address })).toContainText(name);
 });

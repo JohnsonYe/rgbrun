@@ -12,6 +12,7 @@ export function isRoot(email: string) {
 export type Body = Record<string, unknown>;
 type Role = 'admin' | 'employee';
 type Account = {
+  name?: string;
   email: string;
   role: Role;
   mustChangePassword: boolean;
@@ -29,8 +30,16 @@ export const now = () => Math.floor(Date.now() / 1000);
 const expired = () => new HttpError(401, 'Session expired. Please sign in again.');
 const invalidLogin = () => new HttpError(401, 'Incorrect email or password.');
 
-export function publicUser({ email, role, mustChangePassword }: Pick<Account, 'email' | 'role' | 'mustChangePassword'>) {
-  return { email, role, mustChangePassword, isRoot: isRoot(email) };
+export function publicUser({ name, email, role, mustChangePassword }: Pick<Account, 'name' | 'email' | 'role' | 'mustChangePassword'>) {
+  return { name, email, role, mustChangePassword, isRoot: isRoot(email) };
+}
+
+export function staffName(input: unknown) {
+  const name = typeof input === 'string' ? input.trim() : '';
+  if (!name || name.length > 100 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) {
+    throw new HttpError(400, 'Enter a full name of up to 100 characters on one line.');
+  }
+  return name;
 }
 
 export function emailOf(input: unknown) {
@@ -184,8 +193,13 @@ export async function logout(actor: Actor) {
 }
 
 export async function listUsers() {
-  const accounts = await queryAll('USER') as Account[];
-  return { users: accounts.map(publicUser) };
+  const [accounts, pending] = await Promise.all([queryAll('USER'), queryAll('INVITE')]);
+  const users = (accounts as Account[]).map(publicUser);
+  const registered = new Set(users.map(user => user.email));
+  const invitations = pending
+    .filter(item => item.name && item.expiresAt > now() && !registered.has(item.SK))
+    .map(({ name, SK, role }) => ({ name, email: SK, role }));
+  return { users, invitations };
 }
 
 async function initialCredentials() {
@@ -194,7 +208,7 @@ async function initialCredentials() {
   return credentials(password);
 }
 
-export async function manageUser(actor: Actor, { action, email: input, role }: Body) {
+export async function manageUser(actor: Actor, { action, email: input, role, name }: Body) {
   const email = emailOf(input);
   if (actor.role !== 'admin' || actor.mustChangePassword || isRoot(email) || actor.email === email) {
     throw new HttpError(403, 'You cannot change this account.');
@@ -205,6 +219,7 @@ export async function manageUser(actor: Actor, { action, email: input, role }: B
   if (action === 'role' && role !== 'admin' && role !== 'employee') {
     throw new HttpError(400, 'Choose admin or employee.');
   }
+  const newName = action === 'create' ? staffName(name) : undefined;
   const existing = await getAccount(email);
   if (action === 'create' && existing) throw new HttpError(409, 'That email is already registered.');
   if (action !== 'create' && !existing) throw new HttpError(404, 'Account not found.');
@@ -216,7 +231,7 @@ export async function manageUser(actor: Actor, { action, email: input, role }: B
   }
   const account: Account = action === 'role' && existing
     ? { ...existing, role: role as Role, version: randomUUID() }
-    : { email, role: 'employee', mustChangePassword: true, ...await initialCredentials() };
+    : { email, name: newName ?? existing?.name, role: 'employee', mustChangePassword: true, ...await initialCredentials() };
   await transact([
     requireVersion(actor), saveAccount(account, existing?.version),
     auditWrite(actor.email, 'user.' + action, email, { role: account.role }),

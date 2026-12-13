@@ -51,7 +51,7 @@ describeLocal('Accounts on DynamoDB', () => {
     const loggedIn = await session(token);
     expect(loggedIn.sessionId).not.toBe(token);
     expect(publicUser(actor)).toEqual(user);
-    expect(await listUsers()).toEqual({ users: [user] });
+    expect(await listUsers()).toEqual({ users: [user], invitations: [] });
     const { Item } = await db.send(new GetCommand({ TableName: table, Key: { PK: 'USER', SK: root } }));
     expect(JSON.stringify(Item)).not.toContain(password);
     await expect(changePassword(actor, { newPassword: randomUUID() })).rejects.toMatchObject({ status: 403 });
@@ -61,11 +61,11 @@ describeLocal('Accounts on DynamoDB', () => {
 
   it('protects root, normalizes emails, enforces setup before promotion and invalidates old sessions', async () => {
     const owner = await initialize();
-    await manageUser(owner, { action: 'create', email: '  ' + employee.toUpperCase(), role: 'admin' });
-    await expect(manageUser(owner, { action: 'create', email: employee })).rejects.toMatchObject({ status: 409 });
+    await manageUser(owner, { action: 'create', name: '  Sam Lee  ', email: '  ' + employee.toUpperCase(), role: 'admin' });
+    await expect(manageUser(owner, { action: 'create', name: '  Sam Lee  ', email: employee })).rejects.toMatchObject({ status: 409 });
     const first = await login({ email: employee, password: temporary });
     const pending = await session(first.token);
-    expect(first.user).toEqual({ email: employee, role: 'employee', isRoot: false, mustChangePassword: true });
+    expect(first.user).toEqual({ name: 'Sam Lee', email: employee, role: 'employee', isRoot: false, mustChangePassword: true });
     const promote = { action: 'role', email: employee, role: 'admin' };
     await expect(manageUser(owner, promote)).rejects.toMatchObject({ status: 409 });
     await expect(changePassword(pending, { newPassword: temporary })).rejects.toMatchObject({ status: 400 });
@@ -79,7 +79,7 @@ describeLocal('Accounts on DynamoDB', () => {
     await expect(session(second.token)).rejects.toMatchObject({ status: 401 });
     const adminLogin = await login({ email: employee, password });
     const admin = await session(adminLogin.token);
-    expect(admin.role).toBe('admin');
+    expect(admin).toMatchObject({ name: 'Sam Lee', role: 'admin' });
     await expect(manageUser(owner, { action: 'reset', email: employee })).rejects.toMatchObject({ status: 403 });
     await expect(manageUser(admin, { action: 'role', email: root.toUpperCase(), role: 'employee' }))
       .rejects.toMatchObject({ status: 403 });
@@ -90,7 +90,8 @@ describeLocal('Accounts on DynamoDB', () => {
     await manageUser(owner, { action: 'reset', email: employee });
     await expect(session(beforeReset.token)).rejects.toMatchObject({ status: 401 });
     await expect(login({ email: employee, password })).rejects.toMatchObject({ status: 401 });
-    expect((await login({ email: employee, password: temporary })).user.mustChangePassword).toBe(true);
+    expect((await login({ email: employee, password: temporary })).user)
+      .toMatchObject({ mustChangePassword: true, name: 'Sam Lee' });
     const events = await queryAll('AUDIT');
     expect(events).toContainEqual(expect.objectContaining({ actor: root, action: 'user.reset', target: employee }));
     expect(JSON.stringify(events)).not.toContain(temporary);

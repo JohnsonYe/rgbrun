@@ -3,46 +3,39 @@ import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
 import {
   accountKey, Actor, Body, credentials, digest, emailOf, now, requireVersion, isRoot,
-  saveAccount, startSession, transact, validatePassword,
+  saveAccount, staffName, startSession, transact, validatePassword,
 } from './auth';
 import { auditWrite, db, HttpError, table } from './store';
+import { invitationContent, INVITE_HOURS } from './invitationEmail';
 
 const inviteKey = (email: string) => ({ PK: 'INVITE', SK: email });
 const tokenKey = (hash: string) => ({ PK: 'INVITE_TOKEN', SK: hash });
 const invalid = () => new HttpError(400, 'Invitation invalid or expired. Ask an admin to send a new one.');
 
-function invitationMessage(email: string, role: string, token: string) {
+function invitationMessage(name: string, email: string, role: 'admin' | 'employee', token: string) {
   const { INVITE_FROM, APP_URL } = process.env;
   const url = APP_URL && URL.canParse(APP_URL) ? new URL(APP_URL) : null;
   if (!INVITE_FROM || url?.protocol !== 'https:' || url.username || url.password || url.hash || url.search) {
     throw new HttpError(503, 'Email invitations are not configured. Contact your administrator.');
   }
   url.hash = 'invite=' + token;
-  const text = [
-    'You have been invited to RGB Run Sales as an ' + role + '.',
-    'Set your password using this link within 48 hours:',
-    url.href,
-    'Only use the link if you expected this invitation. Do not forward this email.',
-  ].join('\n\n');
   return new SendEmailCommand({
     FromEmailAddress: INVITE_FROM, Destination: { ToAddresses: [email] },
-    Content: { Simple: {
-      Subject: { Data: 'Set up your RGB Run Sales account' },
-      Body: { Text: { Data: text } },
-    } },
+    Content: { Simple: invitationContent(name, email, role, url.href) },
   });
 }
 
-export async function invite(actor: Actor, { email: input, role }: Body) {
+export async function invite(actor: Actor, { email: input, role, name: fullName }: Body) {
   const email = emailOf(input);
   if (actor.role !== 'admin' || actor.mustChangePassword || isRoot(email) || email === actor.email) {
     throw new HttpError(403, 'You cannot invite this account.');
   }
   if (role !== 'admin' && role !== 'employee') throw new HttpError(400, 'Choose admin or employee.');
+  const name = staffName(fullName);
   const token = randomBytes(32).toString('base64url');
-  const message = invitationMessage(email, role, token);
+  const message = invitationMessage(name, email, role, token);
   const tokenHash = digest(token);
-  const expiresAt = now() + 48 * 3600;
+  const expiresAt = now() + INVITE_HOURS * 3600;
   const canInvite = [
     requireVersion(actor),
     { ConditionCheck: { TableName: table, Key: accountKey(email), ConditionExpression: 'attribute_not_exists(PK)' } },
@@ -65,10 +58,10 @@ export async function invite(actor: Actor, { email: input, role }: Body) {
   }
   await transact([
     ...canInvite,
-    { Put: { TableName: table, Item: { ...inviteKey(email), tokenHash, role, expiresAt } } },
+    { Put: { TableName: table, Item: { ...inviteKey(email), tokenHash, name, role, expiresAt } } },
     auditWrite(actor.email, 'user.invite', email, { role }),
   ]);
-  return { email, role };
+  return { name, email, role };
 }
 
 async function read(key: { PK: string; SK: string }) {
@@ -83,8 +76,10 @@ export async function acceptInvite({ token, newPassword }: Body) {
   const tokenHash = digest(token);
   const { email } = await read(tokenKey(tokenHash));
   const current = await read(inviteKey(email));
-  if (isRoot(email) || current.tokenHash !== tokenHash) throw invalid();
-  const account = { email, role: current.role, mustChangePassword: false, ...await credentials(newPassword) };
+  if (isRoot(email) || !current.name || current.tokenHash !== tokenHash) throw invalid();
+  const account = {
+    email, name: current.name, role: current.role, mustChangePassword: false, ...await credentials(newPassword),
+  };
   return startSession(account, 'invite.accept', [
     saveAccount(account),
     { Delete: {

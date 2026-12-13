@@ -4,8 +4,8 @@ Staff sign in with a case-insensitive email and a case-sensitive password. An ac
 
 ## Staff workflows
 
-- **Team → Invite by email** sends a single-use link with the chosen role. The recipient has 48 hours to set a password. A successfully sent replacement invalidates the earlier link. An invitation grants no access until accepted.
-- **Team → Add employee** creates an employee for in-person setup. Share the temporary password privately and have the employee immediately replace it. Anyone who knows that password and the email can complete an unfinished setup. Prefer an individual email invitation when possible.
+- **Team → Invite by email** takes a full name, email address and role. The personalized invitation includes a single-use link that expires in 24 hours. Team shows the name and invited role while the invitation is pending and keeps them when the recipient sets a password. A successfully sent replacement invalidates the earlier link. An invitation grants no access until accepted.
+- **Team → Add employee** takes a full name and email address for in-person setup. Share the temporary password privately and have the employee immediately replace it. Anyone who knows that password and the email can complete an unfinished setup. Prefer an individual email invitation when possible.
 - **Team → Reset password** restores the temporary password for an employee. A reset or role change invalidates existing sessions. Pending accounts must finish setup before promotion. Admins cannot change themselves or the protected owner.
 - **Inventory** lets admins add snacks, set counts and unit prices, and remove products. Refresh after a conflicting change. Past sales keep a snapshot of the products and prices.
 - **Sale → Snacks** lets staff add multiple snacks and choose quantities. A changed unit price requires a reason for that line. The server calculates the total in cents and saves the sale, stock changes, receipt and audit event in one transaction. If a response is lost, retry in the same form. Opening a new checkout starts a separate sale.
