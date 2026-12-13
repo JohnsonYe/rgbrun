@@ -127,17 +127,26 @@ test("role changes and password resets require staff to sign back in", async ({ 
   await expect(cashier.getByRole("link", { name: "Inventory" })).toBeHidden();
 });
 
-test("an invited admin sets a password using the emailed link", async ({ page, context, credentials }) => {
+test("a pending employee receives a new invitation and joins as an admin", async ({ page, context, credentials }) => {
   await openTeam(page, credentials.rootInitial, randomUUID());
   await click(page, "Invite by email");
   const address = "lead@example.org";
   const name = "Morgan Lee";
   await enterStaffDetails(page, name, address);
-  await page.getByLabel("Role", { exact: true }).selectOption("admin");
+  await page.getByLabel("Role", { exact: true }).selectOption("employee");
   await click(page, "Send invitation");
   await expect(page.getByRole("dialog")).toBeHidden();
   expect(credentials.messages).toHaveLength(1);
-  const [message] = credentials.messages;
+  expect(credentials.messages[0].Content.Simple.Body.Text.Data).toContain("Employee");
+  const member = page.getByRole("row").filter({ hasText: address });
+  await expect(member).toContainText("Invited");
+  await expect(member.getByRole("button", { name: "Make admin" })).toBeVisible();
+  await click(member, "Make admin");
+  await click(page, "Send new invitation");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(member.getByRole("cell", { name: "Admin", exact: true })).toBeVisible();
+  expect(credentials.messages).toHaveLength(2);
+  const message = credentials.messages[1];
   expect(message.Destination.ToAddresses).toEqual([address]);
   const { Text, Html } = message.Content.Simple.Body;
   for (const body of [Text?.Data, Html?.Data]) {
@@ -149,6 +158,7 @@ test("an invited admin sets a password using the emailed link", async ({ page, c
   const link = Text.Data.match(/https:\/\/sales\.example\.com\/(#invite=[a-zA-Z0-9_-]{43})/);
   expect(link).toBeTruthy();
   expect(Html.Data).toContain(link[0]);
+  expect(credentials.messages[0].Content.Simple.Body.Text.Data).not.toContain(link[0]);
   const lead = await context.newPage();
   await lead.goto("/" + link[1]);
   await lead.getByLabel("New password", { exact: true }).fill(randomUUID());
@@ -158,4 +168,8 @@ test("an invited admin sets a password using the emailed link", async ({ page, c
   await lead.getByRole("link", { name: "Team" }).click();
   await expect(lead.getByRole("button", { name: "Add employee" })).toBeVisible();
   await expect(lead.getByRole("row").filter({ hasText: address })).toContainText(name);
+  // Headless Chromium keeps every tab focused, even when switching pages.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(member).toContainText("Active");
+  await expect(member.getByRole("button", { name: "Make employee" })).toBeVisible();
 });

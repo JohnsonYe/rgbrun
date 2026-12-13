@@ -10,6 +10,7 @@
 .staff .sales-table tbody td, .team-notice, .staff-status { overflow-wrap: anywhere; }
 .staff-identity strong { display: block; font-size: 1rem; }
 .staff-identity span { color: var(--muted); }
+.setup-note { display: block; margin-top: 5px; color: var(--muted); white-space: normal; line-height: 1.4; }
 .staff .sales-table thead th:last-child { width: 32%; }
 .staff .sales-table[aria-label="Staff accounts"] thead th:last-child { text-align: right; }
 .active-staff, .pending {
