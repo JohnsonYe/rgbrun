@@ -1,66 +1,54 @@
 import React, { useState } from "react";
 import { GAME_PRICE, GAME_TYPE, CHALLENGE_GAME_PRICE, SALES_TYPE } from "../../constants/GameConstant";
 import DFRINK_ITEM_LIST from "../../constants/DrinkConstant";
-import Loading from "./Loading";
-import "./Modal.css";
+import { api } from "../../api";
+import Dialog from "./Dialog";
+import SnacksForm from "./SnacksForm";
 
-const SALES_CREATION_API = "https://ga6s88cd35.execute-api.us-west-1.amazonaws.com/prod/sales";
+const FORMS = { Games: SalesForm, Drinks: DrinksForm, Snacks: SnacksForm };
 
-function Modal({ onClose, globalTodaySales, setGlobalTodaySales }) {
-    const [activeForm, setActiveForm] = useState("Sales");
+function Modal({ onClose, setGlobalTodaySales }) {
+    const [activeForm, setActiveForm] = useState("Games");
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+    const Form = FORMS[activeForm];
+
+    async function submit(sale) {
+        if (busy) return;
+        setBusy(true);
+        setError("");
+        try {
+            const result = await api("/sales", { method: "POST", body: JSON.stringify(sale) });
+            setGlobalTodaySales((sales) => [...sales, result.salesData]);
+            onClose();
+        } catch (e) {
+            setError(e.message);
+            setBusy(false);
+        }
+    }
 
     return (
-        <div className="modal-overlay" onClick={onClose}>
-            <div className="modal" onClick={(e) => e.stopPropagation()}>
-                <div className="modal-header">
-                    <div>
-                        <h2 className="modal-title">Create Sale</h2>
-                        <p className="modal-subtitle">Record a new transaction.</p>
-                    </div>
-                    <button type="button" className="close-btn" onClick={onClose} aria-label="Close">
-                        ×
+        <Dialog title="Create Sale" onClose={onClose} busy={busy}>
+            <div className="form-switch" role="group" aria-label="Sale category">
+                {Object.keys(FORMS).map((name) => (
+                    <button type="button" key={name} aria-pressed={name === activeForm}
+                        className={`form-switch-btn ${name === activeForm ? "active" : ""}`}
+                        onClick={() => { setActiveForm(name); setError(""); }} disabled={busy}>
+                        {name}
                     </button>
-                </div>
-
-                <div className="form-switch">
-                    <button
-                        className={`form-switch-btn ${activeForm === "Sales" ? "active" : ""}`}
-                        onClick={() => setActiveForm("Sales")}
-                    >
-                        Games
-                    </button>
-                    <button
-                        className={`form-switch-btn ${activeForm === "Drinks" ? "active" : ""}`}
-                        onClick={() => setActiveForm("Drinks")}
-                    >
-                        Drinks
-                    </button>
-                </div>
-
-                {activeForm === "Sales" ? (
-                    <SalesForm
-                        globalTodaySales={globalTodaySales}
-                        setGlobalTodaySales={setGlobalTodaySales}
-                        onClose={onClose}
-                    />
-                ) : (
-                    <DrinksForm
-                        globalTodaySales={globalTodaySales}
-                        setGlobalTodaySales={setGlobalTodaySales}
-                        onClose={onClose}
-                    />
-                )}
+                ))}
             </div>
-        </div>
+            <Form submit={submit} busy={busy} />
+            {error && <p role="alert" className="error-banner">{error}</p>}
+        </Dialog>
     );
 }
 
-function SalesForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
+function SalesForm({ submit, busy }) {
     const [quantity, setQuantity] = useState(2);
     const [kidQuantity, setKidQuantity] = useState(0);
     const [discount, setDiscount] = useState(0);
     const [totalAmount, setTotalAmount] = useState(quantity * GAME_PRICE[quantity]);
-    const [isSubmitting, setIsSubmitting] = useState(false);
     const [comment, setComment] = useState("");
     const [paymentType, setPaymentType] = useState("CARD");
     const [gameType, setGameType] = useState(GAME_TYPE.NORMAL);
@@ -126,9 +114,8 @@ function SalesForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
         calculateTotal(quantity, kidQuantity, discount, type);
     };
 
-    const handleSaleSubmit = async (e) => {
+    const handleSaleSubmit = (e) => {
         e.preventDefault();
-        setIsSubmitting(true);
         let manualComment = comment;
         if (!isCommentUpdated) {
             setComment(quantity + " adults and 0 kids under 4ft");
@@ -145,37 +132,11 @@ function SalesForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
             gameType,
         };
 
-        try {
-            const response = await fetch(SALES_CREATION_API, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(salesData),
-            });
-
-            if (response.ok) {
-                const result = await response.json();
-                setGlobalTodaySales([...globalTodaySales, result.salesData]);
-            } else {
-                const error = await response.json();
-                alert(`Error: ${error.message}`);
-            }
-            setQuantity(2);
-            setKidQuantity(0);
-            setDiscount(0);
-            setComment("");
-            setGameType(GAME_TYPE.NORMAL);
-            setIsCommentUpdated(false);
-            onClose();
-        } catch (err) {
-            alert("Network error. Please try again or call 925-330-2206 for technical support");
-        } finally {
-            setIsSubmitting(false);
-        }
+        submit(salesData);
     };
 
     return (
         <>
-            {isSubmitting && <Loading />}
             <form onSubmit={handleSaleSubmit}>
                 <div className="form-group">
                     <label>Game Type</label>
@@ -199,19 +160,19 @@ function SalesForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
 
                 <div className="form-row">
                     <div className="form-group">
-                        <label>Adults</label>
+                        <label htmlFor="adults">Adults</label>
                         <input
                             type="number"
-                            value={quantity}
+                            id="adults" min="0" required value={quantity}
                             onChange={handleQuantityChange}
                             placeholder="0"
                         />
                     </div>
                     <div className="form-group">
-                        <label>Kids (under 4ft)</label>
+                        <label htmlFor="kids">Kids (under 4ft)</label>
                         <input
                             type="number"
-                            value={kidQuantity}
+                            id="kids" min="0" required value={kidQuantity}
                             onChange={handleKidQuantityChange}
                             placeholder="0"
                         />
@@ -219,10 +180,10 @@ function SalesForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
                 </div>
 
                 <div className="form-group">
-                    <label>Discount (%)</label>
+                    <label htmlFor="discount">Discount (%)</label>
                     <input
                         type="number"
-                        value={discount}
+                        id="discount" max="100" step="0.01" min="0" required value={discount}
                         onChange={handleDiscountChange}
                         placeholder="0"
                     />
@@ -235,7 +196,7 @@ function SalesForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
                     </div>
                     <input
                         type="number"
-                        className="amount-input"
+                        className="amount-input" step="0.01" min="0" aria-label="Total amount"
                         value={totalAmount}
                         onChange={handleTotalAmountChange}
                         placeholder={totalAmount}
@@ -263,33 +224,31 @@ function SalesForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
                 </div>
 
                 <div className="form-group">
-                    <label>Comment</label>
-                    <textarea
+                    <label htmlFor="comment">Comment</label>
+                    <textarea id="comment"
                         value={comment}
                         onChange={(e) => setComment(e.target.value)}
                         placeholder="Any notes..."
                     />
                 </div>
 
-                <button type="submit" className="submit-btn">
-                    Record Sale
+                <button type="submit" className="submit-btn" disabled={busy}>
+                    {busy ? "Recording…" : "Record Sale"}
                 </button>
             </form>
         </>
     );
 }
 
-function DrinksForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
+function DrinksForm({ submit, busy }) {
     const [rows, setRows] = useState([{ drink: "", quantity: 1, price: 0 }]);
     const [totalAmount, setTotalAmount] = useState(0);
     const [paymentType, setPaymentType] = useState("CARD");
-    const [isSubmitting, setIsSubmitting] = useState(false);
 
     const handleDrinkChange = (index, value) => {
-        const updatedRows = [...rows];
         const selectedDrink = DFRINK_ITEM_LIST.find((item) => item.name === value);
-        updatedRows[index].drink = value;
-        updatedRows[index].price = selectedDrink ? selectedDrink.price : 0;
+        const updatedRows = rows.map((row, i) => i === index ?
+            { ...row, drink: value, price: selectedDrink?.price ?? 0 } : row);
         setRows(updatedRows);
         calculateTotal(updatedRows);
     };
@@ -298,8 +257,7 @@ function DrinksForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
 
     const handleQuantityChange = (index, value) => {
         const qty = Math.max(1, parseInt(value, 10) || 1);
-        const updatedRows = [...rows];
-        updatedRows[index].quantity = qty;
+        const updatedRows = rows.map((row, i) => i === index ? { ...row, quantity: qty } : row);
         setRows(updatedRows);
         calculateTotal(updatedRows);
     };
@@ -317,7 +275,7 @@ function DrinksForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
         setTotalAmount(Math.ceil(total * 100) / 100);
     };
 
-    const handleSaleSubmit = async (e) => {
+    const handleSaleSubmit = (e) => {
         e.preventDefault();
         let quantity = 0;
         let amount = 0;
@@ -325,7 +283,7 @@ function DrinksForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
         rows.forEach((row) => {
             quantity += row.quantity;
             amount += row.quantity * row.price;
-            comments.push(row.drink + ": " + quantity);
+            comments.push(row.drink + ": " + row.quantity);
         });
 
         if (amount <= 0) {
@@ -342,39 +300,17 @@ function DrinksForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
             salesType: SALES_TYPE.DRINK,
             gameType: "",
         };
-        setIsSubmitting(true);
 
-        try {
-            const response = await fetch(SALES_CREATION_API, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(salesData),
-            });
-
-            if (response.ok) {
-                const result = await response.json();
-                setGlobalTodaySales([...globalTodaySales, result.salesData]);
-            } else {
-                const error = await response.json();
-                alert(`Error: ${error.message}`);
-            }
-            onClose();
-        } catch (err) {
-            alert("Network error. Please try again or call 925-330-2206 for technical support");
-        } finally {
-            setIsSubmitting(false);
-            onClose();
-        }
+        submit(salesData);
     };
 
     return (
         <>
-            {isSubmitting && <Loading />}
             <form onSubmit={handleSaleSubmit}>
                 {rows.map((row, index) => (
                     <div key={index} className="drink-row">
                         <select
-                            value={row.drink}
+                            required aria-label={`Drink ${index + 1}`} value={row.drink}
                             onChange={(e) => handleDrinkChange(index, e.target.value)}
                         >
                             <option value="">Select a drink</option>
@@ -386,7 +322,7 @@ function DrinksForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
                         </select>
                         <input
                             type="number"
-                            value={row.quantity}
+                            required min="1" aria-label={`Quantity for drink ${index + 1}`} value={row.quantity}
                             onChange={(e) => handleQuantityChange(index, e.target.value)}
                             placeholder="Qty"
                         />
@@ -436,8 +372,8 @@ function DrinksForm({ globalTodaySales, setGlobalTodaySales, onClose }) {
                     </div>
                 </div>
 
-                <button type="submit" className="submit-btn">
-                    Record Sale
+                <button type="submit" className="submit-btn" disabled={busy}>
+                    {busy ? "Recording…" : "Record Sale"}
                 </button>
             </form>
         </>

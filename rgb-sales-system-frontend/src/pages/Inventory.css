@@ -1,0 +1,59 @@
+.inventory-page .page-header,
+.inventory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.inventory-actions {
+  justify-content: flex-end;
+}
+.inventory-actions button {
+  min-height: 40px;
+  padding-inline: 1.1rem;
+}
+.inventory-actions .btn-row.danger,
+.stock-empty {
+  color: #a32027;
+}
+.inventory-status:not(:empty) {
+  margin-block-end: 1rem;
+  color: #096644;
+}
+.inventory-table {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+.inventory-table .sales-table tbody th {
+  font-size: 1rem;
+  padding: 1rem;
+  text-align: left;
+  border-bottom: 1px solid var(--line, #d9e1ed);
+  overflow-wrap: anywhere;
+  max-width: 24rem;
+}
+.inventory-table .sales-table tbody tr:last-child th { border-bottom: 0; }
+.inventory-table .sales-table thead th:last-child { text-align: right; }
+
+@container (width < 40rem) {
+  .inventory-table thead { display: none; }
+  .inventory-table :is(table, tbody, tr, th) { display: block; }
+  .inventory-table tr + tr { border-top: 1px solid var(--line, #d9e1ed); }
+  .inventory-table .sales-table tbody :is(td, th) {
+    border: 0;
+    padding: 0.6rem 1rem;
+  }
+  .inventory-table td {
+    display: flex;
+    justify-content: space-between;
+  }
+  .inventory-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted, #52647b);
+  }
+}
+@media (pointer: coarse) {
+  .inventory-actions button { min-height: 48px; }
+}

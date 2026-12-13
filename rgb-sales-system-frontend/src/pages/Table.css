@@ -206,3 +206,28 @@
   color: white;
   border-color: var(--color-danger);
 }
+
+.badge-snack {
+  color: #086349;
+  background: #dbf7e8;
+}
+.snack-details {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  min-width: 10rem;
+  max-width: 18rem;
+  overflow-wrap: anywhere;
+}
+.snack-details li + li { margin-top: .5rem; }
+.sale-sort {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  min-height: 24px;
+}

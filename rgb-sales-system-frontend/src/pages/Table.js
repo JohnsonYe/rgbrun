@@ -2,7 +2,9 @@ import React, { useMemo, useState } from "react";
 import Loading from "../components/Modal/Loading";
 import "./Table.css";
 
-const UPDATE_SALE_API_END_POINT = "https://ga6s88cd35.execute-api.us-west-1.amazonaws.com/prod/sales";
+import { api } from "../api";
+import { dollars } from "../components/useInventory";
+import { saleTime } from "./saleDisplay";
 
 const COLUMNS = [
     { key: "date", label: "Date" },
@@ -15,12 +17,14 @@ const COLUMNS = [
     { key: "discount", label: "Discount" },
     { key: "score", label: "Score" },
     { key: "comment", label: "Comment" },
+    { key: "createdBy", label: "Recorded by" },
 ];
 
 const categoryBadgeClass = (value) => {
     const v = (value || "").toUpperCase();
     if (v === "GAME") return "badge badge-game";
     if (v === "DRINK") return "badge badge-drink";
+    if (v === "SNACK") return "badge badge-snack";
     return "badge badge-default";
 };
 
@@ -38,11 +42,21 @@ const itemBadgeClass = (value) => {
     return null;
 };
 
-function convertUnixToTime(unixTimestamp) {
-    const date = new Date(unixTimestamp * 1000);
-    const hours = String(date.getUTCHours()).padStart(2, "0");
-    const minutes = String(date.getUTCMinutes()).padStart(2, "0");
-    return `${hours}:${minutes}`;
+function SnackDetails({ items }) {
+    return (
+        <ul className="snack-details">
+            {items.map((item) => (
+                <li key={item.id}>
+                    <strong>{item.name}</strong> · {item.quantity} × ${dollars(item.unitPriceCents)}
+                    {item.reason && (
+                        <div className="cell-muted">
+                            Regular ${dollars(item.priceCents)} · {item.reason}
+                        </div>
+                    )}
+                </li>
+            ))}
+        </ul>
+    );
 }
 
 const getGroupKey = (sale, groupBy) => {
@@ -65,6 +79,7 @@ const SalesTable = ({
     groupBy,
 }) => {
     const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
 
     const handleEdit = (rowId) => {
         setEditRowId(rowId);
@@ -73,22 +88,20 @@ const SalesTable = ({
     };
 
     const handleCancel = () => {
+        setError("");
         setEditRowId(null);
         setEditedRowData({});
     };
 
     const handleDone = async (rowId) => {
+        setError("");
         setLoading(true);
         try {
-            const response = await fetch(UPDATE_SALE_API_END_POINT, {
+            const { PK, SK, score, comment } = editedRowData;
+            const salesResponse = await api("/sales", {
                 method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(editedRowData),
+                body: JSON.stringify({ PK, SK, score, comment }),
             });
-            if (!response.ok) {
-                throw new Error(`HTTP error! Status: ${response.status}`);
-            }
-            const salesResponse = await response.json();
             setSales((prevData) =>
                 prevData.map((sale) =>
                     sale.SK === rowId ? salesResponse.updatedSalesData : sale
@@ -96,6 +109,8 @@ const SalesTable = ({
             );
             setEditRowId(null);
             setEditedRowData({});
+        } catch (e) {
+            setError(e.message);
         } finally {
             setLoading(false);
         }
@@ -126,7 +141,7 @@ const SalesTable = ({
     const renderSortIndicator = (key) => {
         const isSorted = sortKey === key;
         const arrow = isSorted ? (sortDir === "asc" ? "▲" : "▼") : "↕";
-        return <span className="sort-indicator">{arrow}</span>;
+        return <span aria-hidden="true" className="sort-indicator">{arrow}</span>;
     };
 
     const renderRow = (sale) => {
@@ -134,12 +149,12 @@ const SalesTable = ({
         return (
             <tr key={sale.SK}>
                 <td className="cell-muted">{sale.PK ? sale.PK.split("#")[1] : ""}</td>
-                <td className="cell-muted">{convertUnixToTime(sale.SK)}</td>
+                <td className="cell-muted">{saleTime(sale.SK).slice(0, 5)}</td>
                 <td>
                     <span className={categoryBadgeClass(sale.type)}>{sale.type || "—"}</span>
                 </td>
                 <td>
-                    {itemBadge ? (
+                    {sale.items ? <SnackDetails items={sale.items} /> : itemBadge ? (
                         <span className={itemBadge}>{sale.gameType}</span>
                     ) : (
                         <span className="cell-muted">{sale.gameType || "—"}</span>
@@ -152,11 +167,12 @@ const SalesTable = ({
                 <td>
                     <span className={paymentBadgeClass(sale.paymentType)}>{sale.paymentType}</span>
                 </td>
-                <td className="cell-muted">{sale.discount}%</td>
+                <td className="cell-muted">{sale.type === "SNACK" ? "—" : `${sale.discount}%`}</td>
                 <td>
-                    {editRowId === sale.SK ? (
+                    {sale.type === "SNACK" ? "—" : editRowId === sale.SK ? (
                         <input
                             className="row-input"
+                            aria-label="Score"
                             type="text"
                             value={editedRowData.score || "0"}
                             onChange={(e) => handleInputChange(e, "score")}
@@ -170,6 +186,7 @@ const SalesTable = ({
                         <input
                             className="row-input"
                             type="text"
+                            aria-label="Comment"
                             value={editedRowData.comment || ""}
                             onChange={(e) => handleInputChange(e, "comment")}
                         />
@@ -177,6 +194,7 @@ const SalesTable = ({
                         <span className="cell-muted">{sale.comment || "—"}</span>
                     )}
                 </td>
+                <td className="cell-muted">{sale.createdBy || "—"}</td>
                 {showActionButton && (
                     <td>
                         <div className="row-actions">
@@ -206,9 +224,10 @@ const SalesTable = ({
     return (
         <>
             {loading && <Loading />}
+            {error && <p role="alert" className="error-banner">{error}</p>}
             <div className="sales-table-wrapper">
-                <div className="sales-table-scroll">
-                    <table className="sales-table">
+                <div className="sales-table-scroll" tabIndex={0} role="region" aria-label="Sales records">
+                    <table className="sales-table" aria-label="Transactions">
                         <thead>
                             <tr>
                                 {COLUMNS.map((col) => {
@@ -218,11 +237,16 @@ const SalesTable = ({
                                         <th
                                             key={col.key}
                                             className={className}
-                                            onClick={() => onSort && onSort(col.key)}
+                                            scope="col"
+                                            aria-sort={isSorted ? (sortDir === "asc" ? "ascending" : "descending") : undefined}
                                             style={col.align === "right" ? { textAlign: "right" } : undefined}
                                         >
-                                            {col.label}
-                                            {onSort && renderSortIndicator(col.key)}
+                                            {onSort ? (
+                                                <button className="sale-sort" onClick={() => onSort(col.key)}>
+                                                    {col.label}
+                                                    {renderSortIndicator(col.key)}
+                                                </button>
+                                            ) : col.label}
                                         </th>
                                     );
                                 })}

@@ -1,17 +1,15 @@
-// import * as cdk from 'aws-cdk-lib';
-// import { Template } from 'aws-cdk-lib/assertions';
-// import * as RgbSalesSystemBackend from '../lib/rgb-sales-system-backend-stack';
+import { App } from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
+import { RgbSalesSystemBackendStack } from '../lib/rgb-sales-system-backend-stack';
 
-// example test. To run these tests, uncomment this file along with the
-// example resource in lib/rgb-sales-system-backend-stack.ts
-test('SQS Queue Created', () => {
-//   const app = new cdk.App();
-//     // WHEN
-//   const stack = new RgbSalesSystemBackend.RgbSalesSystemBackendStack(app, 'MyTestStack');
-//     // THEN
-//   const template = Template.fromStack(stack);
-
-//   template.hasResourceProperties('AWS::SQS::Queue', {
-//     VisibilityTimeout: 300
-//   });
+test('one authenticated entry point serves both old and new routes with managed root bootstrap', () => {
+  const template = Template.fromStack(new RgbSalesSystemBackendStack(new App(), 'Test'));
+  template.hasResourceProperties('AWS::Lambda::Function', { Handler: 'index.handler' });
+  template.hasResourceProperties('AWS::DynamoDB::Table', {
+    TableName: 'SalesTable', TimeToLiveSpecification: { AttributeName: 'expiresAt', Enabled: true },
+  });
+  template.resourceCountIs('AWS::SecretsManager::Secret', 1);
+  for (const PathPart of ['sales', 'party', 'login', 'password', 'logout', 'me', 'users', 'invite', 'accept', 'inventory', 'audit']) {
+    template.hasResourceProperties('AWS::ApiGateway::Resource', { PathPart });
+  }
 });

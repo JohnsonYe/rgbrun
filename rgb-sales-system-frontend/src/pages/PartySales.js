@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import Loading from "../components/Modal/Loading";
 
-const BASE_API = "https://ga6s88cd35.execute-api.us-west-1.amazonaws.com/prod/party";
+import { api } from "../api";
+import { getTodayDate } from "./saleDisplay";
 const DEPOSIT_AMOUNT = 100;
 function PartySales() {
   const [fromDate, setFromDate] = useState("");
@@ -11,17 +12,11 @@ function PartySales() {
   const [tempEdits, setTempEdits] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-    // Utility to get YYYY-MM-DD
-    const getTodayDateString = () => {
-        const today = new Date();
-        return today.toISOString().split("T")[0];
-    };
-
   // Fetch data on page load
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const urlFromDate = urlParams.get("fromDate");
-    const dateToUse = urlFromDate || getTodayDateString();
+    const dateToUse = urlFromDate || getTodayDate();
 
     setFromDate(dateToUse);
     fetchParties(dateToUse, dateToUse);
@@ -29,7 +24,7 @@ function PartySales() {
     if (!urlFromDate) {
         const url = new URL(window.location.href);
         url.searchParams.set("fromDate", dateToUse);
-        window.history.replaceState({}, "", url);
+        window.history.replaceState(window.history.state, "", url);
     }
   }, []);
 
@@ -44,9 +39,7 @@ function PartySales() {
 
         try {
             setIsSubmitting(true);
-            const apiUrl = `${BASE_API}?fromDate=${from}&toDate=${to}`;
-            const response = await fetch(apiUrl);
-            const data = await response.json();
+            const data = await api("/party?" + query);
 
             const enriched = data.data.map((party, index) => ({
                 ...party,
@@ -67,11 +60,6 @@ function PartySales() {
 
   const handleSearch = async () => {
     if (!fromDate) return alert("Please select a from date");
-    const query = new URLSearchParams({
-      fromDate,
-      ...(toDate && { toDate }),
-    });
-
     fetchParties(fromDate, toDate);
     const url = new URL(window.location.href);
     url.searchParams.set("fromDate", fromDate);
@@ -80,7 +68,7 @@ function PartySales() {
     } else {
         url.searchParams.delete("toDate");
     }
-    window.history.pushState({}, "", url);
+    window.history.replaceState(window.history.state, "", url);
   };
 
   const handleEdit = (id) => {
@@ -104,19 +92,19 @@ function PartySales() {
     const updated = parties.map((party) =>
       party.id === id ? { ...party, ...tempEdits } : party
     );
-    setParties(updated);
-    setEditRow(null);
+
     setIsSubmitting(true);
   
     try {
-      await fetch(BASE_API, {
+      await api("/party", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(tempEdits),
       });
+      setParties(updated);
+      setEditRow(null);
     } catch (err) {
       console.error("Update failed:", err);
-      alert("Failed to update party, call Johnson: 9253302206");
+      alert(err.message);
     } finally {
         setIsSubmitting(false);
     }
@@ -180,7 +168,7 @@ function PartySales() {
                     <td>
                         {editRow === party.id ? (
                             <input
-                            type="text"
+                            aria-label="Comment" type="text"
                             value={tempEdits.comment}
                             onChange={(e) =>
                                 setTempEdits((prev) => ({
@@ -205,7 +193,7 @@ function PartySales() {
                     <td>
                     {editRow === party.id ? (
                         <input
-                            type="checkbox"
+                            type="checkbox" aria-label="Paid deposit"
                             checked={tempEdits.paidDeposit}
                             onChange={(e) =>
                                 setTempEdits((prev) => ({
@@ -223,8 +211,8 @@ function PartySales() {
                     <td>
                     {editRow === party.id ? (
                         <input
-                            type="checkbox"
-                            checked={tempEdits.paidComleted}
+                            type="checkbox" aria-label="Paid completed"
+                            checked={tempEdits.paidCompleted}
                             onChange={(e) =>
                                 setTempEdits((prev) => ({
                                     ...prev,
