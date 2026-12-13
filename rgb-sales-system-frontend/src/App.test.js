@@ -115,7 +115,8 @@ test("sends an admin invitation and creates the session only on acceptance", asy
   const row = screen.getByRole("row", { name: /Zoë García/ });
   expect(row).toHaveTextContent("Invited");
   expect(row).toHaveTextContent("admin@example.org");
-  expect(within(row).queryByRole("button")).toBeNull();
+  expect(within(row).getByRole("button", { name: "Make employee" })).toBeVisible();
+  expect(within(row).queryByText("Reset password")).toBeNull();
   unmount();
   window.history.replaceState(null, "", "/#invite=example");
   render(<App />);
@@ -141,7 +142,8 @@ test("team reload, resending and employee creation keep one row per email", asyn
   render(<App />);
   const row = await screen.findByRole("row", { name: /李/ });
   expect(row).toHaveTextContent("Invited");
-  expect(within(row).queryByRole("button")).toBeNull();
+  expect(within(row).getByRole("button", { name: "Make admin" })).toBeVisible();
+  expect(within(row).queryByText("Reset password")).toBeNull();
   expect(screen.getAllByText(owner.email)).toHaveLength(1);
   click("Invite by email");
   fill("Email", "Staff@example.com");
@@ -159,6 +161,59 @@ test("team reload, resending and employee creation keep one row per email", asyn
   expect(screen.queryByText("Invited")).toBeNull();
   expect(screen.getAllByText(employee.email)).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Reset password" })).toBeVisible();
+});
+
+test("changing a pending role confirms replacement and keeps the old role on a failed send", async () => {
+  sessionStorage.setItem("rgb-session", "test");
+  window.history.replaceState(null, "", "/team");
+  const invite = { name: "Sam Li", email: employee.email, role: "employee" };
+  reply({ user: owner });
+  reply({ users: [owner], invitations: [invite] });
+  render(<App />);
+  await screen.findByText(invite.name);
+  click("Make admin");
+  expect(screen.getByRole("dialog")).toHaveTextContent(/previous link/i);
+  click("Cancel");
+  expect(fetch).toHaveBeenCalledTimes(2);
+  click("Make admin");
+  reply({ message: "Send failed" }, 502);
+  click("Send new invitation");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Send failed");
+  expect(screen.getByRole("row", { name: /Sam Li/ })).toHaveTextContent("Employee");
+  reply({ ...invite, role: "admin" });
+  click("Send new invitation");
+  await screen.findByText("Make employee");
+  expect(fetch.mock.calls[3][0]).toMatch(/\/invite$/);
+  expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({ ...invite, role: "admin" });
+  expect(screen.getByRole("row", { name: /Sam Li/ })).toHaveTextContent("Invited");
+  expect(screen.getAllByText(invite.email)).toHaveLength(1);
+  click("Make employee");
+  reply(invite);
+  click("Send new invitation");
+  await screen.findByText("Make admin");
+  expect(JSON.parse(fetch.mock.calls[4][1].body)).toEqual(invite);
+});
+
+test.each(["focus", "visibilitychange"])("Team enables promotion after password setup on %s", async event => {
+  sessionStorage.setItem("rgb-session", "test");
+  window.history.replaceState(null, "", "/team");
+  reply({ user: owner });
+  reply({ users: [owner, { ...employee, mustChangePassword: true }] });
+  render(<App />);
+  await screen.findByText(/before promotion/i);
+  expect(screen.queryByText("Make admin")).toBeNull();
+  reply({ users: [owner, employee] });
+  if (event === "focus") fireEvent.focus(window);
+  else fireEvent(document, new Event("visibilitychange"));
+  await screen.findByText("Make admin");
+  click("Make admin");
+  reply({ user: { ...employee, role: "admin" } });
+  click("Confirm change");
+  await screen.findByText("Make employee");
+  expect(fetch.mock.calls[3][0]).toMatch(/\/users$/);
+  expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({
+    action: "role", email: employee.email, role: "admin",
+  });
 });
 
 test("the signed-in user can edit existing bookings and create a party for another day", async () => {

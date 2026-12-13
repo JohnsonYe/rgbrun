@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, post } from "../api";
 import Dialog from "../components/Modal/Dialog";
 import "./Management.css";
@@ -20,6 +20,7 @@ function uniqueStaff(people) {
 function TeamDialog({ action, person, close, saved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const replaceInvite = action === "role" && person.invited;
   const nextRole = person?.role === "admin" ? "employee" : "admin";
 
   async function submit(event) {
@@ -31,8 +32,9 @@ function TeamDialog({ action, person, close, saved }) {
     setBusy(true);
     setError("");
     try {
-      if (action === "invite") {
-        const result = await post("/invite", { email, name, role: fields.get("role") });
+      if (action === "invite" || replaceInvite) {
+        const role = replaceInvite ? nextRole : fields.get("role");
+        const result = await post("/invite", { email, name: person?.name ?? name, role });
         saved(invited(result), "Invitation sent to " + email + ". The link expires in 24 hours.");
       } else {
         const result = await post("/users", { action, email, name, role: action === "role" ? nextRole : undefined });
@@ -45,13 +47,17 @@ function TeamDialog({ action, person, close, saved }) {
   }
 
   return (
-    <Dialog title={titles[action]} busy={busy} onClose={close}>
+    <Dialog title={replaceInvite ? "Change invited role?" : titles[action]} busy={busy} onClose={close}>
       <form method="post" onSubmit={submit}>
         {person ? (
           <p className="team-notice">
             {action === "reset" ? <>Restore the temporary password for <strong>{person.email}</strong>?
               They’ll need to set a new password at their next sign-in.</> :
-              <>Make <strong>{person.email}</strong> an {nextRole}? This will sign them out.</>}
+              <>Make <strong>{person.email}</strong> an {nextRole}?{" "}
+                {replaceInvite
+                  ? "We’ll email a new invitation that expires in 24 hours. The previous link will stop working."
+                  : "This will sign them out."}
+              </>}
           </p>
         ) : <>
           <div className="form-group">
@@ -77,7 +83,9 @@ function TeamDialog({ action, person, close, saved }) {
         {error && <div className="error-banner" role="alert">{error}</div>}
         <div className="staff-actions">
           <button type="button" className="btn-secondary" disabled={busy} onClick={close}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Please wait…" : labels[action]}</button>
+          <button type="submit" className="btn-primary" disabled={busy}>
+            {busy ? "Please wait…" : replaceInvite ? "Send new invitation" : labels[action]}
+          </button>
         </div>
       </form>
     </Dialog>
@@ -89,14 +97,37 @@ export default function Team({ user }) {
   const [dialog, setDialog] = useState(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const pendingLoad = useRef(null);
+
   useEffect(() => {
-    api("/users").then(({ users, invitations = [] }) => {
-      // When a person accepts while the list loads, prefer their active account.
-      setUsers(uniqueStaff([...invitations.map(invited), ...users]));
-    }).catch(err => setError(err.message));
+    async function refresh() {
+      if (document.hidden) return;
+      pendingLoad.current?.abort();
+      const request = new AbortController();
+      pendingLoad.current = request;
+      try {
+        const { users, invitations = [] } = await api("/users", { signal: request.signal });
+        if (request.signal.aborted) return;
+        setError("");
+        // Prefer the active account if someone accepts while the list loads.
+        setUsers(uniqueStaff([...invitations.map(invited), ...users]));
+      } catch (err) {
+        if (!request.signal.aborted) setError(err.message);
+      }
+    }
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      pendingLoad.current?.abort();
+    };
   }, []);
 
   function saved(updated, status) {
+    pendingLoad.current?.abort();
+    setError("");
     setUsers(current => uniqueStaff([...current, updated]));
     setMessage(status);
     setDialog(null);
@@ -122,7 +153,7 @@ export default function Team({ user }) {
           <tbody>{users.map(person => {
             const name = person.name?.trim();
             const status = person.invited ? "Invited" : person.mustChangePassword ? "Password required" : "Active";
-            const editable = !person.invited && !person.isRoot && user.email !== person.email;
+            const editable = !person.isRoot && user.email !== person.email;
             return (
               <tr key={person.email}>
                 <td className="staff-identity">
@@ -130,14 +161,18 @@ export default function Team({ user }) {
                   {name && name !== person.email && <span>{person.email}</span>}
                 </td>
                 <td>{person.isRoot ? "Root admin" : person.role === "admin" ? "Admin" : "Employee"}</td>
-                <td><span className={status === "Active" ? "active-staff" : "pending"}>{status}</span></td>
+                <td><span className={status === "Active" ? "active-staff" : "pending"}>{status}</span>
+                  {editable && person.mustChangePassword && <small className="setup-note">
+                    They must set a personal password before promotion.
+                  </small>}
+                </td>
                 <td><div className="staff-actions">
-                  {!editable && !person.invited && (person.email === user.email ? "You" : "Protected")}
+                  {!editable && (person.email === user.email ? "You" : "Protected")}
                   {editable && !person.mustChangePassword && <button className="btn-row"
                     onClick={() => setDialog({ action: "role", person })}>
                     Make {person.role === "admin" ? "employee" : "admin"}
                   </button>}
-                  {editable && person.role === "employee" && <button className="btn-row"
+                  {editable && !person.invited && person.role === "employee" && <button className="btn-row"
                     onClick={() => setDialog({ action: "reset", person })}>Reset password</button>}
                 </div></td>
               </tr>
