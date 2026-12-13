@@ -1,0 +1,161 @@
+const { expect } = require("@playwright/test");
+const { randomUUID } = require("node:crypto");
+const { test } = require("./localApi");
+
+const root = "root@example.org";
+const employee = "cashier@example.org";
+const click = (page, name) => page.getByRole("button", { name, exact: true }).click();
+
+async function signIn(page, email, password) {
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await click(page, "Sign in");
+}
+
+async function setPassword(page, password) {
+  await page.getByLabel("New password", { exact: true }).fill(password);
+  await expect(page.getByRole("link", { name: "Today" })).toBeHidden();
+  await click(page, "Save password");
+  await expect(page.getByRole("link", { name: "Today" })).toBeVisible();
+}
+
+async function signOut(page) {
+  await click(page, "Account");
+  await click(page, "Sign out");
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+}
+
+async function openTeam(page, rootInitial, rootPassword) {
+  await page.goto("/");
+  await signIn(page, root.toUpperCase(), rootInitial);
+  await setPassword(page, rootPassword);
+  await page.getByRole("link", { name: "Team" }).click();
+}
+
+async function enterStaffDetails(page, name, email) {
+  const fullName = page.getByLabel("Full name", { exact: true });
+  await expect(fullName).toHaveJSProperty("required", true);
+  await fullName.fill(name);
+  await page.getByLabel("Email", { exact: true }).fill(email);
+}
+
+async function addEmployee(page, rootInitial, rootPassword) {
+  await openTeam(page, rootInitial, rootPassword);
+  await click(page, "Add employee");
+  await enterStaffDetails(page, "Casey Reed", employee);
+  await click(page, "Create employee");
+  await expect(page.getByRole("row").filter({ hasText: employee })).toContainText("Casey Reed");
+}
+
+test("a staff sale records the override, seller and remaining stock", async ({ page, credentials }) => {
+  const { rootInitial, employeeInitial } = credentials;
+  const rootPassword = randomUUID();
+  await test.step("Set up an employee and inventory as root", async () => {
+    await addEmployee(page, rootInitial, rootPassword);
+    await page.getByRole("link", { name: "Inventory" }).click();
+    await click(page, "Add item");
+    await page.getByLabel("Item name").fill("Crackers");
+    await page.getByLabel("Unit price ($)").fill("2.25");
+    await page.getByLabel("In stock").fill("5");
+    await click(page, "Save item");
+    await expect(page.getByRole("button", { name: "Edit Crackers" })).toBeVisible();
+    await signOut(page);
+  });
+
+  await test.step("Complete first sign-in on mobile and sell two packs", async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page, employee.toUpperCase(), employeeInitial);
+    await setPassword(page, randomUUID());
+    await expect(page.getByRole("link", { name: /Inventory|Team|Activity/ })).toHaveCount(0);
+    await click(page, "Sale");
+    await click(page, "Snacks");
+    await page.getByLabel("Add snack").selectOption({ label: "Crackers · $2.25 · 5 in stock" });
+    await page.getByLabel("Quantity for Crackers").fill("2");
+    await page.getByLabel("Unit price ($) for Crackers").fill("1.75");
+    await click(page, "Cash");
+    await click(page, "Record sale · $3.50");
+    const reason = page.getByLabel("Reason for override for Crackers");
+    await expect(reason).toBeFocused();
+    await reason.fill("Birthday coupon");
+    await click(page, "Record sale · $3.50");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    const sale = page.getByRole("row").filter({ hasText: "Crackers" });
+    await expect(sale).toContainText("Birthday coupon");
+    await expect(sale).toContainText(employee);
+    await expect(sale).toContainText("$3.50");
+    await signOut(page);
+  });
+
+  await test.step("Verify the stock and audit record as root", async () => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signIn(page, root, rootPassword);
+    await page.getByRole("link", { name: "Inventory" }).click();
+    await click(page, "Edit Crackers");
+    await expect(page.getByLabel("In stock")).toHaveValue("3");
+    await expect(page.getByLabel("Unit price ($)")).toHaveValue("2.25");
+    await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: "Activity" }).click();
+    const audit = page.getByRole("row").filter({ hasText: "Birthday coupon" });
+    await expect(audit).toContainText(employee);
+  });
+});
+
+test("role changes and password resets require staff to sign back in", async ({ page, context, credentials }) => {
+  await addEmployee(page, credentials.rootInitial, randomUUID());
+  const cashier = await context.newPage();
+  const password = randomUUID();
+  await cashier.goto("/");
+  await signIn(cashier, employee, credentials.employeeInitial);
+  await setPassword(cashier, password);
+
+  await page.reload();
+  await click(page, "Make admin");
+  await click(page, "Confirm change");
+  await expect(page.getByRole("button", { name: "Make employee" })).toBeVisible();
+  await cashier.reload();
+  await signIn(cashier, employee, password);
+  await expect(cashier.getByRole("link", { name: "Inventory" })).toBeVisible();
+
+  await click(page, "Make employee");
+  await click(page, "Confirm change");
+  await click(page, "Reset password");
+  await click(page, "Confirm reset");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await cashier.reload();
+  await signIn(cashier, employee, credentials.employeeInitial);
+  await setPassword(cashier, randomUUID());
+  await expect(cashier.getByRole("link", { name: "Inventory" })).toBeHidden();
+});
+
+test("an invited admin sets a password using the emailed link", async ({ page, context, credentials }) => {
+  await openTeam(page, credentials.rootInitial, randomUUID());
+  await click(page, "Invite by email");
+  const address = "lead@example.org";
+  const name = "Morgan Lee";
+  await enterStaffDetails(page, name, address);
+  await page.getByLabel("Role", { exact: true }).selectOption("admin");
+  await click(page, "Send invitation");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  expect(credentials.messages).toHaveLength(1);
+  const [message] = credentials.messages;
+  expect(message.Destination.ToAddresses).toEqual([address]);
+  const { Text, Html } = message.Content.Simple.Body;
+  for (const body of [Text?.Data, Html?.Data]) {
+    expect(body).toContain(name);
+    expect(body).toContain(address);
+    expect(body).toContain("Admin");
+    expect(body).toContain("24 hours");
+  }
+  const link = Text.Data.match(/https:\/\/sales\.example\.com\/(#invite=[a-zA-Z0-9_-]{43})/);
+  expect(link).toBeTruthy();
+  expect(Html.Data).toContain(link[0]);
+  const lead = await context.newPage();
+  await lead.goto("/" + link[1]);
+  await lead.getByLabel("New password", { exact: true }).fill(randomUUID());
+  await expect(lead).not.toHaveURL(/#invite=/);
+  await click(lead, "Accept invitation");
+  await expect(lead.getByRole("link", { name: "Inventory" })).toBeVisible();
+  await lead.getByRole("link", { name: "Team" }).click();
+  await expect(lead.getByRole("button", { name: "Add employee" })).toBeVisible();
+  await expect(lead.getByRole("row").filter({ hasText: address })).toContainText(name);
+});

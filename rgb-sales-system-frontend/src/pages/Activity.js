@@ -1,0 +1,77 @@
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import "./Management.css";
+
+const labels = {
+  login: "Signed in", logout: "Signed out", "password.change": "Set password",
+  "user.create": "Created employee", "user.reset": "Reset password", "user.role": "Changed role",
+  "user.invite": "Invited staff", "invite.accept": "Accepted invitation", "invite.failed": "Delivery failed",
+  "inventory.create": "Added snack", "inventory.update": "Edited snack", "inventory.delete": "Removed snack",
+  "inventory.view": "Viewed inventory", "users.view": "Viewed team", "audit.view": "Viewed activity",
+  "sales.create": "Recorded sale", "sales.update": "Edited sale", "sales.view": "Viewed sales",
+  "party.create": "Booked party", "party.update": "Edited booking", "party.view": "Viewed bookings",
+};
+const timestamp = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "medium",
+});
+const price = cents => "$" + (cents / 100).toFixed(2);
+
+function Details({ event: { target, details, actor } }) {
+  if (details?.items) return details.items.map(line => (
+    <div key={line.id || line.name}>
+      {line.quantity} × {line.name} at {price(line.unitPriceCents)}
+      {line.reason && <> (regular {price(line.priceCents)}) · {line.reason}</>}
+    </div>
+  ));
+  if (details?.name) return <>{details.name} · {details.stock} in stock · {price(details.priceCents)}</>;
+  if (details?.role) return <>{target} · {details.role}</>;
+  return target === actor ? "—" : target;
+}
+
+export default function Activity() {
+  const [events, setEvents] = useState([]);
+  const [next, setNext] = useState(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+
+  async function load(cursor) {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api("/audit" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+      setEvents(current => cursor ? [...current, ...result.events] : result.events);
+      setNext(result.cursor);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => { load(); }, []);
+
+  return (
+    <>
+      <div className="page-header">
+        <div>
+          <h1 className="title">Activity</h1>
+          <p className="subtitle">Staff actions, newest first. Times are Pacific.</p>
+        </div>
+        <button className="btn-secondary" disabled={busy} onClick={() => load()}>Refresh</button>
+      </div>
+      {error && <div role="alert" className="error-banner">{error}</div>}
+      {events.length > 0 && <div className="sales-table-wrapper staff">
+        <table className="sales-table" aria-label="Staff activity">
+          <thead><tr><th>Time</th><th>Staff member</th><th>Action</th><th>Details</th></tr></thead>
+          <tbody>{events.map(event => <tr key={event.SK}>
+            <td><time dateTime={event.at}>{timestamp.format(new Date(event.at))}</time></td>
+            <td>{event.actor}</td>
+            <td><strong>{labels[event.action] || event.action}</strong></td>
+            <td><Details event={event} /></td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+      <p role="status">{busy ? "Loading activity…" : !events.length && !error && "No activity yet."}</p>
+      {next && <button className="btn-secondary" disabled={busy} onClick={() => load(next)}>Load more</button>}
+    </>
+  );
+}

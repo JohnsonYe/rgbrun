@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import "./Modal.css";
-import Loading from "./Loading";
+import { useNavigate } from "react-router-dom";
+import Dialog from "./Dialog";
 
-const PARTY_CREATION_API = "https://ga6s88cd35.execute-api.us-west-1.amazonaws.com/prod/party";
+import { post } from "../../api";
 
 const PACKAGE_OPTIONS = [
     {
@@ -35,7 +36,9 @@ const PACKAGE_OPTIONS = [
     }
 ]
 
-function PartyModal({ onClose, globalTodaySales, setGlobalTodaySales}) {
+function PartyModal({ onClose }) {
+    const navigate = useNavigate();
+    const [error, setError] = useState("");
     const [formData, setFormData] = useState({
         eventDate: "",
         eventTime: "",
@@ -114,84 +117,39 @@ function PartyModal({ onClose, globalTodaySales, setGlobalTodaySales}) {
     // Handle form submission
     const handleSubmit = async (e) => {
         e.preventDefault();
-        console.log("Form Submitted:", formData);
-        // Construct the request payload
-        const requestData = {
-            eventDate: formData.eventDate,
-            eventTime: formData.eventTime,
-            customerName: formData.customerName,
-            phoneNumber: formData.phoneNumber,
-            emailAddress: formData.emailAddress,
-            packageOption: formData.packageOption,
-            addOn30Minutes: formData.addOn30Minutes,
-            comment: formData.comment,
-            amount: formData.amount,
-            endTime: formData.endTime,
-        };
-
         try {
             setIsSubmitting(true);
-            const response = await fetch(PARTY_CREATION_API, {
-                method: "POST",
-                headers: {
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(requestData)
-            });
-
-            if (!response.ok) {
-                throw new Error(`Server error: ${response.status}`);
-            }
-
-            const responseData = await response.json();
-            console.log("Booking Successful:", responseData);
-
-            const url = new URL(window.location.href);
-            url.searchParams.set("fromDate", formData.eventDate);
-            url.searchParams.delete("toDate");
-            window.history.pushState({}, "", url);
+            await post("/party", formData);
+            navigate("/party-sales?fromDate=" + formData.eventDate);
             onClose();
-        } catch(error) {
-            console.error("Error submitting booking:", error);
-            alert("Failed to submit booking. Please try again or call Johnson");
+        } catch (error) {
+            setError(error.message);
         } finally {
             setIsSubmitting(false);
-            window.location.reload();
         }
     };
 
     return (
-        <div className="modal-overlay" onClick={onClose}>
-          {isSubmitting && <Loading />}
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-                <div>
-                    <h2 className="modal-title">Create Party</h2>
-                    <p className="modal-subtitle">Book a private event.</p>
-                </div>
-                <button type="button" className="close-btn" onClick={onClose} aria-label="Close">
-                    ×
-                </button>
-            </div>
-          <form onSubmit={handleSubmit}>
+        <Dialog title="Create Party" onClose={onClose} busy={isSubmitting}>
+          <form method="post" onSubmit={handleSubmit}>
                 <div className="form-group">
-                    <label>Event Date</label>
-                    <input type="date" name="eventDate" value={formData.eventDate} onChange={handleChange} required />
+                    <label htmlFor="eventDate">Event Date</label>
+                    <input type="date" name="eventDate" id="eventDate" value={formData.eventDate} onChange={handleChange} required />
                 </div>
 
                 <div className="form-group">
-                    <label>Event Start Time</label>
-                    <input type="time" name="eventTime" value={formData.eventTime} onChange={handleTimeChange} required />
+                    <label htmlFor="eventTime">Event Start Time</label>
+                    <input type="time" name="eventTime" id="eventTime" value={formData.eventTime} onChange={handleTimeChange} required />
                 </div>
 
                 <div className="form-group">
-                    <label>Event End Time</label>
-                    <input type="text" value={formData.endTime || "Select start time and package"} readOnly />
+                    <label htmlFor="endTime">Event End Time</label>
+                    <input id="endTime" type="text" value={formData.endTime || "Select start time and package"} readOnly />
                 </div>
 
                 <div className="form-group">
-                    <label>Package Options</label>
-                    <select className="party-package-selection" name="packageOption" onChange={handlePackageChange} required>
+                    <label htmlFor="packageOption">Package Options</label>
+                    <select className="party-package-selection" name="packageOption" id="packageOption" onChange={handlePackageChange} required>
                         <option value="">Select Package</option>
                         {PACKAGE_OPTIONS.map((pkg) => (
                         <option key={pkg.tag} value={pkg.tag}>
@@ -202,28 +160,28 @@ function PartyModal({ onClose, globalTodaySales, setGlobalTodaySales}) {
                 </div>
 
                 <div className="form-group">
-                    <label>Customer Name</label>
-                    <input type="text" name="customerName" value={formData.customerName} onChange={handleChange} required />
+                    <label htmlFor="customerName">Customer Name</label>
+                    <input type="text" name="customerName" id="customerName" value={formData.customerName} onChange={handleChange} required />
                 </div>
 
                 <div className="form-group">
-                    <label>Phone Number</label>
-                    <input type="tel" name="phoneNumber" value={formData.phoneNumber} onChange={handleChange} required />
+                    <label htmlFor="phoneNumber">Phone Number</label>
+                    <input type="tel" name="phoneNumber" id="phoneNumber" value={formData.phoneNumber} onChange={handleChange} required />
                 </div>
 
                 <div className="form-group">
-                    <label>Email Address</label>
-                    <input type="email" name="emailAddress" value={formData.emailAddress} onChange={handleChange} required />
+                    <label htmlFor="emailAddress">Email Address</label>
+                    <input type="email" name="emailAddress" id="emailAddress" value={formData.emailAddress} onChange={handleChange} required />
                 </div>
 
                 <div className="form-group">
-                    <label>Additional 30-Minute Sections</label>
-                    <input type="number" name="addOn30Minutes" value={formData.addOn30Minutes} onChange={handleAddOnChange} min="0" />
+                    <label htmlFor="addOn30Minutes">Additional 30-Minute Sections</label>
+                    <input type="number" name="addOn30Minutes" id="addOn30Minutes" value={formData.addOn30Minutes} onChange={handleAddOnChange} min="0" />
                 </div>
 
                 <div className="form-group">
-                    <label>Comment (Number of Participants, Additional Info)</label>
-                    <textarea name="comment" value={formData.comment} onChange={handleChange} rows="3" />
+                    <label htmlFor="comment">Comment (Number of Participants, Additional Info)</label>
+                    <textarea name="comment" id="comment" value={formData.comment} onChange={handleChange} rows="3" />
                 </div>
 
                 <div className="amount-preview">
@@ -234,16 +192,16 @@ function PartyModal({ onClose, globalTodaySales, setGlobalTodaySales}) {
                     <input
                         type="number"
                         className="amount-input"
-                        name="amount"
+                        aria-label="Total amount" min="0" step="0.01" required name="amount"
                         value={formData.amount}
                         onChange={handleChange}
                     />
                 </div>
 
-                <button type="submit" className="submit-button">Book Party</button>
-            </form>
-          </div>
-        </div>
+                {error && <p className="error-banner" role="alert">{error}</p>}
+                <button type="submit" className="submit-btn" disabled={isSubmitting}>Book Party</button>
+          </form>
+        </Dialog>
       );
 }
 export default PartyModal;

@@ -2,6 +2,7 @@
 export enum SalesType {
     GAME = "GAME",
     DRINK = "DRINK",
+    SNACK = "SNACK",
 }
 
 

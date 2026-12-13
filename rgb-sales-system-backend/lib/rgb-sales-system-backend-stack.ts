@@ -1,140 +1,80 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
-import * as lambda from 'aws-cdk-lib/aws-lambda';
-import * as apigateway from 'aws-cdk-lib/aws-apigateway';
-import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
-import * as iam from 'aws-cdk-lib/aws-iam';
+import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { Runtime } from 'aws-cdk-lib/aws-lambda';
+import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
+import { LambdaIntegration, RestApi } from 'aws-cdk-lib/aws-apigateway';
+import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
+import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 
 export class RgbSalesSystemBackendStack extends cdk.Stack {
-
-  readonly PARTITION_KEY_NAME: string = "PK";
-  readonly SORT_KEY_NAME: string = "SK";
-  readonly REGION: string = "us-west-2";
-  readonly account: string = "559050237034";
-
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
-    // Lambda Function for getSales
-    const getSalesLambda = new lambda.Function(this, 'GetSalesLambda', {
-      functionName: "getSalesHandler",
-      runtime: lambda.Runtime.NODEJS_18_X,
-      code: lambda.Code.fromAsset('lambda'), // Path to the lambda folder
-      handler: 'getSalesHandler.handler', // Reference the getSales.ts handler
-      timeout: cdk.Duration.seconds(15),
+    const sales = new Table(this, 'SalesTable', {
+      tableName: 'SalesTable',
+      partitionKey: { name: 'PK', type: AttributeType.STRING },
+      sortKey: { name: 'SK', type: AttributeType.STRING },
+      billingMode: BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: 'expiresAt',
+    });
+    const root = new Secret(this, 'RootBootstrap', {
+      generateSecretString: { passwordLength: 32, excludePunctuation: true },
+    });
+    const initialPassword = new cdk.CfnParameter(this, 'EmployeeInitialPassword', {
+      type: 'String', noEcho: true, minLength: 12, maxLength: 128,
+      description: 'Temporary password used only when creating or resetting employees.',
+    });
+    const inviteFrom = new cdk.CfnParameter(this, 'InviteFrom', {
+      type: 'String', description: 'Verified Amazon SES sender email address.',
+      allowedPattern: '[^@ ]+@[^@ ]+[.][^@ ]+',
+    });
+    const appUrl = new cdk.CfnParameter(this, 'AppUrl', {
+      type: 'String', description: 'HTTPS address of the staff app, including its base path.',
+      allowedPattern: 'https://[^?# ]+',
+    });
+    const handler = new NodejsFunction(this, 'SalesHandler', {
+      entry: 'lambda/api.ts',
+      runtime: Runtime.NODEJS_22_X,
+      bundling: { bundleAwsSDK: true, minify: true },
+      memorySize: 512,
+      timeout: cdk.Duration.seconds(20),
       environment: {
-        TABLE_NAME: 'SalesTable', // DynamoDB Table Name
+        TABLE_NAME: sales.tableName,
+        INVITE_FROM: inviteFrom.valueAsString,
+        APP_URL: appUrl.valueAsString,
+        ROOT_SECRET_ARN: root.secretArn,
+        EMPLOYEE_INITIAL_PASSWORD: initialPassword.valueAsString,
       },
     });
+    handler.addToRolePolicy(new PolicyStatement({
+      actions: ['ses:SendEmail'],
+      resources: [this.formatArn({ service: 'ses', resource: 'identity', resourceName: '*' })],
+      conditions: { StringEquals: { 'ses:FromAddress': inviteFrom.valueAsString } },
+    }));
+    root.grantRead(handler);
+    sales.grantReadWriteData(handler);
+    new cdk.CfnOutput(this, 'RootBootstrapSecretArn', { value: root.secretArn });
 
-    // Lambda Function for createSales
-    const createSalesLambda = new lambda.Function(this, 'CreateSalesLambda', {
-      functionName: "createSalesHandler",
-      runtime: lambda.Runtime.NODEJS_18_X,
-      code: lambda.Code.fromAsset('lambda'), // Path to the lambda folder
-      handler: 'createSalesHandler.handler', // Reference the createSales.ts handler
-      timeout: cdk.Duration.seconds(10),
-      environment: {
-        TABLE_NAME: 'SalesTable', // DynamoDB Table Name
-      },
-    });
-
-    // Lambda Function for updateSales
-    const updateSalesLambda = new lambda.Function(this, 'UpdateSalesLambda', {
-      functionName: "UpdateSalesHandler",
-      runtime: lambda.Runtime.NODEJS_18_X,
-      code: lambda.Code.fromAsset('lambda'), // Path to the lambda folder
-      handler: 'UpdateSalesHandler.handler', // Reference the createSales.ts handler
-      timeout: cdk.Duration.seconds(10),
-      environment: {
-        TABLE_NAME: 'SalesTable', // DynamoDB Table Name
-      },
-    });
-
-    const createPartyLambda = new lambda.Function(this, "CreatePartyLambda", {
-        functionName: "CreatePartyHandler",
-        runtime: lambda.Runtime.NODEJS_18_X,
-        code: lambda.Code.fromAsset('lambda'), // Path to the lambda folder
-        handler: 'createPartyHandler.handler', // Reference the createSales.ts handler
-        timeout: cdk.Duration.seconds(10),
-        environment: {
-          TABLE_NAME: 'SalesTable', // DynamoDB Table Name
-        },
-    });
-
-    const getPartyLambda = new lambda.Function(this, "GetPartyLambda", {
-        functionName: "GetPartyHandler",
-        runtime: lambda.Runtime.NODEJS_18_X,
-        code: lambda.Code.fromAsset('lambda'), // Path to the lambda folder
-        handler: 'getPartyHandler.handler', // Reference the createSales.ts handler
-        timeout: cdk.Duration.seconds(10),
-        environment: {
-          TABLE_NAME: 'SalesTable', // DynamoDB Table Name
-        },
-    });
-
-    // Lambda Function for updateSales
-    const updatePartyLambda = new lambda.Function(this, 'UpdatePartyLambda', {
-      functionName: "UpdatePartyHandler",
-      runtime: lambda.Runtime.NODEJS_18_X,
-      code: lambda.Code.fromAsset('lambda'), // Path to the lambda folder
-      handler: 'updatePartyHandler.handler', // Reference the createSales.ts handler
-      timeout: cdk.Duration.seconds(10),
-      environment: {
-        TABLE_NAME: 'SalesTable', // DynamoDB Table Name
-      },
-    });
-
-    const salesTable = this.createSalesTable();
-
-    salesTable.grantFullAccess(getSalesLambda);
-    salesTable.grantFullAccess(createSalesLambda);
-    salesTable.grantFullAccess(updateSalesLambda);
-    salesTable.grantFullAccess(createPartyLambda);
-    salesTable.grantFullAccess(getPartyLambda);
-    salesTable.grantFullAccess(updatePartyLambda);
-
-    // API Gateway
-    const api = new apigateway.RestApi(this, 'SalesApi', {
+    const api = new RestApi(this, 'SalesApi', {
       restApiName: 'SalesApi',
       description: 'API Gateway for sales operations',
-      deployOptions: {
-        stageName: 'prod',
-      },
+      deployOptions: { stageName: 'prod', throttlingRateLimit: 30, throttlingBurstLimit: 60 },
     });
-
-    // GET /sales with query parameters
-    const salesResource = api.root.addResource('sales');
-    salesResource.addMethod('GET', new apigateway.LambdaIntegration(getSalesLambda));
-
-    // POST /sales
-    salesResource.addMethod('POST', new apigateway.LambdaIntegration(createSalesLambda));
-    salesResource.addMethod('PUT', new apigateway.LambdaIntegration(updateSalesLambda));
-
-    const partyResource = api.root.addResource('party');
-    // POST /party
-    partyResource.addMethod('GET', new apigateway.LambdaIntegration(getPartyLambda));
-    partyResource.addMethod('POST', new apigateway.LambdaIntegration(createPartyLambda));
-    partyResource.addMethod('PUT', new apigateway.LambdaIntegration(updatePartyLambda));
-
-    const PRE_FLIGHT_OPTION = {
-      allowOrigins: ['*'], // Allow all origins
-      allowMethods: ["GET","OPTIONS","POST","PUT"], // Allowed methods
-      allowHeaders: ["Content-Type", "Authorization"]
+    // API Gateway controls the verb and resource. Every request goes through the same role gate.
+    const integration = new LambdaIntegration(handler);
+    const routes = {
+      sales: ['GET', 'POST', 'PUT'], party: ['GET', 'POST', 'PUT'],
+      login: ['POST'], password: ['POST'], logout: ['POST'], me: ['GET'],
+      invite: ['POST'], accept: ['POST'], users: ['GET', 'POST'], audit: ['GET'], inventory: ['GET', 'POST', 'PUT', 'DELETE'],
     };
-
-    salesResource.addCorsPreflight(PRE_FLIGHT_OPTION);
-    partyResource.addCorsPreflight(PRE_FLIGHT_OPTION);
-  }
-
-  
-
-  createSalesTable(): dynamodb.Table {
-    return new dynamodb.Table(this, 'SalesTable', {
-      tableName: "SalesTable",
-      partitionKey: { name: this.PARTITION_KEY_NAME, type: dynamodb.AttributeType.STRING },
-      sortKey: { name: this.SORT_KEY_NAME, type: dynamodb.AttributeType.STRING },
-      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-    });
+    for (const [path, methods] of Object.entries(routes)) {
+      const resource = api.root.addResource(path);
+      for (const method of methods) resource.addMethod(method, integration);
+      resource.addCorsPreflight({
+        allowOrigins: ['*'], allowMethods: [...methods, 'OPTIONS'],
+        allowHeaders: ['Content-Type', 'Authorization'],
+      });
+    }
   }
 }

@@ -4,38 +4,8 @@ import Loading from "../components/Modal/Loading";
 import "./TodaySales.css";
 import "./SalesShared.css";
 
-const getTodayDate = () => {
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, "0");
-  const day = String(today.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
-
-const getSortableValue = (sale, key) => {
-  switch (key) {
-    case "date":
-      return sale.PK ? sale.PK.split("#")[1] : "";
-    case "time":
-      return Number(sale.SK) || 0;
-    case "type":
-      return (sale.type || "").toUpperCase();
-    case "gameType":
-      return (sale.gameType || "").toUpperCase();
-    case "paymentType":
-      return (sale.paymentType || "").toUpperCase();
-    case "quantity":
-    case "totalAmount":
-    case "discount":
-      return Number(sale[key]) || 0;
-    case "score":
-      return Number(sale.score) || 0;
-    case "comment":
-      return (sale.comment || "").toLowerCase();
-    default:
-      return sale[key];
-  }
-};
+import { api } from "../api";
+import { getSortableValue, getTodayDate } from "./saleDisplay";
 
 const TodaySales = ({ globalTodaySales, setGlobalTodaySales }) => {
   const [loading, setLoading] = useState(true);
@@ -52,26 +22,22 @@ const TodaySales = ({ globalTodaySales, setGlobalTodaySales }) => {
   const [groupBy, setGroupBy] = useState("none");
 
   useEffect(() => {
+    let active = true;
     const fetchSales = async () => {
       const today = getTodayDate();
-      const apiUrl = `https://ga6s88cd35.execute-api.us-west-1.amazonaws.com/prod/sales?fromDate=${today}&toDate=${today}`;
+      const apiUrl = `/sales?fromDate=${today}&toDate=${today}`;
       try {
-        const response = await fetch(apiUrl, {
-          method: "GET",
-          headers: { "Content-Type": "application/json" },
-        });
-        if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
-        const salesResponse = await response.json();
-        setGlobalTodaySales(salesResponse.data || []);
+        const salesResponse = await api(apiUrl);
+        if (active) setGlobalTodaySales(salesResponse.data || []);
       } catch (err) {
-        setError(err.message);
+        if (active) setError(err.message);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
     fetchSales();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return () => { active = false; };
+  }, [setGlobalTodaySales]);
 
   useEffect(() => {
     let total = 0;

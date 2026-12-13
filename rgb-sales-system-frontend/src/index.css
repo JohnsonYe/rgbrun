@@ -1,15 +1,19 @@
 :root {
+  --ink: #152238;
+  --muted: #52647b;
+  --accent: #1255cb;
+  --line: #d9e1ed;
   --color-bg: #f5f7fb;
   --color-surface: #ffffff;
   --color-surface-alt: #f8fafc;
   --color-border: #e5e9f2;
   --color-border-strong: #cdd5e0;
-  --color-text: #0f172a;
-  --color-text-muted: #64748b;
+  --color-text: var(--ink);
+  --color-text-muted: var(--muted);
   --color-text-subtle: #94a3b8;
 
-  --color-primary: #4f46e5;
-  --color-primary-hover: #4338ca;
+  --color-primary: var(--accent);
+  --color-primary-hover: #0c44a7;
   --color-primary-soft: #eef2ff;
   --color-accent: #10b981;
   --color-accent-soft: #ecfdf5;
@@ -70,4 +74,10 @@ button {
 
 a {
   color: inherit;
+}
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .65; cursor: wait; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

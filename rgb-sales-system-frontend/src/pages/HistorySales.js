@@ -5,37 +5,15 @@ import SalesTable from "./Table";
 import Loading from "../components/Modal/Loading";
 import "./SalesShared.css";
 
+import { api } from "../api";
+import { getSortableValue } from "./saleDisplay";
+
 const formatDate = (date) => {
   if (!date) return "";
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-};
-
-const getSortableValue = (sale, key) => {
-  switch (key) {
-    case "date":
-      return sale.PK ? sale.PK.split("#")[1] : "";
-    case "time":
-      return Number(sale.SK) || 0;
-    case "type":
-      return (sale.type || "").toUpperCase();
-    case "gameType":
-      return (sale.gameType || "").toUpperCase();
-    case "paymentType":
-      return (sale.paymentType || "").toUpperCase();
-    case "quantity":
-    case "totalAmount":
-    case "discount":
-      return Number(sale[key]) || 0;
-    case "score":
-      return Number(sale.score) || 0;
-    case "comment":
-      return (sale.comment || "").toLowerCase();
-    default:
-      return sale[key];
-  }
 };
 
 function HistorySales() {
@@ -61,14 +39,9 @@ function HistorySales() {
     setLoading(true);
     setHasSearched(true);
     setError(null);
-    const apiUrl = `https://ga6s88cd35.execute-api.us-west-1.amazonaws.com/prod/sales?fromDate=${formatDate(fromDate)}&toDate=${formatDate(toDate)}`;
+    const apiUrl = `/sales?fromDate=${formatDate(fromDate)}&toDate=${formatDate(toDate)}`;
     try {
-      const response = await fetch(apiUrl, {
-        method: "GET",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
-      const salesResponse = await response.json();
+      const salesResponse = await api(apiUrl);
       const data = salesResponse.data || [];
       setSales(data);
       let total = 0;
@@ -125,18 +98,18 @@ function HistorySales() {
 
       <div className="filter-card">
         <div className="field">
-          <label>From</label>
+          <label htmlFor="from-date">From</label>
           <DatePicker
-            selected={fromDate}
+            id="from-date" selected={fromDate}
             onChange={(date) => setFromDate(date)}
             dateFormat="yyyy-MM-dd"
             placeholderText="Select start date"
           />
         </div>
         <div className="field">
-          <label>To</label>
+          <label htmlFor="to-date">To</label>
           <DatePicker
-            selected={toDate}
+            id="to-date" selected={toDate}
             onChange={(date) => setToDate(date)}
             dateFormat="yyyy-MM-dd"
             placeholderText="Select end date"
