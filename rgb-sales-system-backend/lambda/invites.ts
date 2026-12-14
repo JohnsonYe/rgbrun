@@ -3,7 +3,7 @@ import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
 import {
   accountKey, Actor, Body, credentials, digest, emailOf, now, requireVersion, isRoot,
-  saveAccount, staffName, startSession, transact, validatePassword,
+  Role, saveAccount, staffName, staffRole, startSession, transact, validatePassword,
 } from './auth';
 import { auditWrite, db, HttpError, table } from './store';
 import { invitationContent, INVITE_HOURS } from './invitationEmail';
@@ -12,7 +12,7 @@ const inviteKey = (email: string) => ({ PK: 'INVITE', SK: email });
 const tokenKey = (hash: string) => ({ PK: 'INVITE_TOKEN', SK: hash });
 const invalid = () => new HttpError(400, 'Invitation invalid or expired. Ask an admin to send a new one.');
 
-function invitationMessage(name: string, email: string, role: 'admin' | 'employee', token: string) {
+function invitationMessage(name: string, email: string, role: Role, token: string) {
   const { INVITE_FROM, APP_URL } = process.env;
   const url = APP_URL && URL.canParse(APP_URL) ? new URL(APP_URL) : null;
   if (!INVITE_FROM || url?.protocol !== 'https:' || url.username || url.password || url.hash || url.search) {
@@ -25,12 +25,12 @@ function invitationMessage(name: string, email: string, role: 'admin' | 'employe
   });
 }
 
-export async function invite(actor: Actor, { email: input, role, name: fullName }: Body) {
+export async function invite(actor: Actor, { email: input, role: requestedRole, name: fullName }: Body) {
   const email = emailOf(input);
   if (actor.role !== 'admin' || actor.mustChangePassword || isRoot(email) || email === actor.email) {
     throw new HttpError(403, 'You cannot invite this account.');
   }
-  if (role !== 'admin' && role !== 'employee') throw new HttpError(400, 'Choose admin or employee.');
+  const role = staffRole(requestedRole);
   const name = staffName(fullName);
   const token = randomBytes(32).toString('base64url');
   const message = invitationMessage(name, email, role, token);

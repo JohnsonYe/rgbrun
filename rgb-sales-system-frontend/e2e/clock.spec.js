@@ -54,7 +54,7 @@ test("mobile clock-in checks location, clock-out works away, and an admin can co
     await expect(button(staff, "View details")).toHaveCount(0);
   });
 
-  await test.step("Review the saved network and device evidence, then correct both times", async () => {
+  const correctedDay = await test.step("Review the saved network and device evidence, then correct both times", async () => {
     await admin.getByRole("link", { name: "Time clock" }).click();
     await button(admin, "Team hours").click();
     await admin.getByRole("button", { name: /Casey Reed/ }).click();
@@ -85,5 +85,30 @@ test("mobile clock-in checks location, clock-out works away, and an admin can co
     expect(people).toHaveLength(1);
     expect(people[0]).toMatchObject({ email: employee, dayMs: total, weekMs: total, periodMs: total });
     await expect(staff.getByRole("main")).toContainText("2h 30m");
+    return day;
+  });
+
+  await test.step("Compare the corrected punches with Casey’s scheduled shift", async () => {
+    await admin.getByRole("link", { name: "Schedule" }).click();
+    await button(admin, "New shift").click();
+    const editor = admin.getByRole("dialog", { name: "New shift" });
+    await editor.getByLabel("Date", { exact: true }).fill(correctedDay);
+    await editor.getByLabel("Start time").fill("07:30");
+    await editor.getByLabel("End time").fill("11:00");
+    await editor.getByLabel("Assign to").selectOption(employee);
+    await button(editor, "Create shift").click();
+    await expect(editor).toBeHidden();
+
+    await staff.getByRole("link", { name: "Schedule" }).click();
+    await staff.getByLabel("Go to date").fill(correctedDay);
+    for (const viewer of [admin, staff]) {
+      const card = viewer.locator(".shift-card").filter({ hasText: "Casey Reed" });
+      await expect(card).toContainText(/7:30\s*AM.*11:00\s*AM/);
+      await expect(card).toContainText("Late");
+      await expect(card).toContainText("Actual");
+      await expect(card).toContainText(/8:00:00\s*AM.*10:30:00\s*AM/);
+    }
+    await expect(admin.getByRole("button", { name: /Casey Reed/ })).toBeVisible();
+    await expect(staff.getByRole("button", { name: /Casey Reed|New shift/ })).toHaveCount(0);
   });
 });

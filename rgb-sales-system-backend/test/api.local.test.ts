@@ -25,7 +25,7 @@ describeLocal('Sales API', () => {
   setupDynamo();
   beforeEach(() => { auth.mockResolvedValue(actor); });
 
-  it.each(['GET /time', 'POST /time', 'PUT /time', 'GET /sales', 'POST /sales', 'PUT /sales', 'GET /party', 'POST /party', 'PUT /party',
+  it.each(['GET /schedule', 'POST /schedule', 'GET /time', 'POST /time', 'PUT /time', 'GET /sales', 'POST /sales', 'PUT /sales', 'GET /party', 'POST /party', 'PUT /party',
     'GET /inventory', 'POST /inventory', 'PUT /inventory', 'DELETE /inventory',
     'GET /users', 'POST /users', 'POST /invite', 'GET /audit'])('blocks pending staff on %s', async route => {
     auth.mockResolvedValue({ ...actor, mustChangePassword: true });
@@ -33,7 +33,25 @@ describeLocal('Sales API', () => {
   });
 
   it.each(['PUT /time', 'POST /inventory', 'PUT /inventory', 'DELETE /inventory', 'GET /users', 'POST /users', 'POST /invite', 'GET /audit'])(
-    'requires an admin for %s', async route => { expect((await request(route)).status).toBe(403); });
+    'blocks employees on %s', async route => { expect((await request(route)).status).toBe(403); });
+
+  it.each(['PUT /time', 'GET /users', 'POST /users', 'POST /invite', 'GET /audit'])(
+    'blocks managers on %s', async route => {
+      auth.mockResolvedValue({ ...actor, role: 'manager' });
+      expect((await request(route)).status).toBe(403);
+    });
+
+  it('lets a manager create, update and remove stock with their identity in the audit log', async () => {
+    auth.mockResolvedValue({ ...actor, role: 'manager' });
+    const { item } = await request('POST /inventory', { name: 'Tea', stock: 3, priceCents: 250 });
+    expect(item).toMatchObject({ name: 'Tea', stock: 3 });
+    const updated = await request('PUT /inventory', { ...item, stock: 6 });
+    expect(updated.item.stock).toBe(6);
+    expect(await request('DELETE /inventory', updated.item)).toMatchObject({ id: item.id });
+    expect(await queryAll('AUDIT')).toContainEqual(expect.objectContaining({
+      actor: actor.email, action: 'inventory.delete', target: item.id,
+    }));
+  });
 
   it('records an employee checkout and denies stale inventory changes', async () => {
     auth.mockResolvedValue({ ...actor, role: 'admin' });

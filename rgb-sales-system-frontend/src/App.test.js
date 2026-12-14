@@ -43,6 +43,46 @@ test("login keeps password case and spaces and gates every route until setup", a
   expect(sessionStorage.length).toBe(0);
 });
 
+test("managers can manage inventory and see the schedule without admin tools", async () => {
+  sessionStorage.setItem("rgb-session", "manager");
+  window.history.replaceState(null, "", "/inventory/");
+  reply({ user: { ...employee, role: "manager" } });
+  reply({ items: [] });
+  render(<App />);
+  await screen.findByRole("heading", { name: "Snack inventory" });
+  expect(screen.getByRole("link", { name: "Schedule" })).toHaveAttribute("href", "/schedule");
+  expect(screen.queryByRole("link", { name: "Team" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Activity" })).toBeNull();
+  click("Account");
+  expect(screen.getByText("Manager")).toBeVisible();
+});
+
+test("admins can change an employee to manager and invite another manager", async () => {
+  sessionStorage.setItem("rgb-session", "test");
+  window.history.replaceState(null, "", "/team");
+  reply({ user: owner });
+  reply({ users: [owner, employee] });
+  render(<App />);
+  await screen.findByText(employee.email);
+  click("Make manager");
+  reply({ user: { ...employee, role: "manager" } });
+  click("Confirm change");
+  await screen.findByRole("cell", { name: "Manager" });
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({
+    action: "role", email: employee.email, role: "manager",
+  });
+  expect(screen.queryByText("Reset password")).toBeNull();
+  click("Invite by email");
+  const invite = { name: "Jamie Lee", email: "jamie@example.org", role: "manager" };
+  fill("Full name", invite.name);
+  fill("Email", invite.email);
+  fill("Role", invite.role);
+  reply(invite);
+  click("Send invitation");
+  await screen.findByText(invite.email);
+  expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual(invite);
+});
+
 test("restores admin access and confirms role changes and employee resets", async () => {
   sessionStorage.setItem("rgb-session", "test");
   window.history.replaceState(null, "", "/team");

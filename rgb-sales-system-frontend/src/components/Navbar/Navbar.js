@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
 import { NavLink } from "react-router-dom";
+import { canManageStaffing, roleLabel } from "../../roles";
 import "./Navbar.css";
 
 function Account({ user, signOut }) {
@@ -18,7 +19,7 @@ function Account({ user, signOut }) {
         title={user.email} onClick={() => setOpen(!open)}>{user.email[0].toUpperCase()}</button>
       {open && <div className="account-panel">
         <strong>{user.email}</strong>
-        <p>{user.isRoot ? "Root admin" : user.role === "admin" ? "Admin" : "Employee"}</p>
+        <p>{roleLabel(user)}</p>
         <button className="btn-secondary" onClick={signOut}>Sign out</button>
       </div>}
     </div>
@@ -34,10 +35,11 @@ export default function Navbar({ onCreateSales, onCreateParty, user, signOut }) 
       <div className="navbar-center">
         <NavLink to="/" end>Today</NavLink>
         <NavLink to="/time">Time clock</NavLink>
+        <NavLink to="/schedule">Schedule</NavLink>
         <NavLink to="/history-sales">History</NavLink>
         <NavLink to="/party-sales">Party</NavLink>
+        {canManageStaffing(user.role) && <NavLink to="/inventory">Inventory</NavLink>}
         {user.role === "admin" && <>
-          <NavLink to="/inventory">Inventory</NavLink>
           <NavLink to="/team">Team</NavLink>
           <NavLink to="/audit">Activity</NavLink>
         </>}

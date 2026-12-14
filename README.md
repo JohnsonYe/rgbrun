@@ -1,16 +1,25 @@
 # RGB Run sales
 
-Staff sign in with a case-insensitive email and a case-sensitive password. An account can be an employee or an admin. The owner has a protected admin account.
+Staff sign in with a case-insensitive email and a case-sensitive password. An account can be an employee, manager or admin. The owner has a protected admin account.
 
 ## Staff workflows
 
 - **Team → Invite by email** takes a full name, email address and role. The personalized invitation includes a single-use link that expires in 24 hours. Team shows the name and invited role while the invitation is pending and keeps them when the recipient sets a password. A successfully sent replacement invalidates the earlier link. An invitation grants no access until accepted.
 - **Team → Add employee** takes a full name and email address for in-person setup. Share the temporary password privately and have the employee immediately replace it. Anyone who knows that password and the email can complete an unfinished setup. Prefer an individual email invitation when possible.
-- **Team → Make admin** or **Make employee** changes an active account’s role after confirmation and signs that person out. For an unaccepted invitation, confirm **Send new invitation** to replace the previous link with one for the new role. The Team list refreshes when you return to the tab. Admins cannot change themselves or the protected owner.
+- **Team → Make manager**, **Make admin** or **Make employee** changes an active account’s role after confirmation and signs that person out. For an unaccepted invitation, confirm **Send new invitation** to replace the previous link with one for the new role. The Team list refreshes when you return to the tab. Admins cannot change themselves or the protected owner.
 - **Team → Reset password** restores the temporary password for an employee and signs them out. Employees with a temporary password must set a personal password before promotion.
-- **Inventory** lets admins add snacks, set counts and unit prices, and remove products. Refresh after a conflicting change. Past sales keep a snapshot of the products and prices.
+- **Inventory** lets managers and admins add snacks, set counts and unit prices, and remove products. Refresh after a conflicting change. Past sales keep a snapshot of the products and prices.
 - **Sale → Snacks** lets staff add multiple snacks and choose quantities. A changed unit price requires a reason for that line. The server calculates the total in cents and saves the sale, stock changes, receipt and audit event in one transaction. If a response is lost, retry in the same form. Opening a new checkout starts a separate sale.
 - **Activity** shows admins who signed in, read business data, changed accounts, edited inventory or recorded sales and bookings. Times display in Pacific time. No passwords or invitation links appear in the log.
+
+## Schedule
+
+The calendar runs Wednesday through Tuesday in Pacific time. Everyone can see staff names, filter to **My shifts** or **Open shifts**, and view their own punch times. Employees can select a future open shift and choose **I’ll work this shift**. The first successful claim assigns it. Only managers and admins can change or remove an assignment.
+
+- Use **New shift** or **+ Add** on a day. Choose a person or leave the shift open. An earlier end time means the next day. The calendar rejects missing or ambiguous daylight saving times.
+- Use **Add dates** during creation or **Copy shift** on an existing shift to choose up to 31 dates. Each copy can be changed independently. If an assignment overlaps another shift, the whole batch is rejected.
+- Each shift card shows **Actual** punch times. An amber **Late** label marks a first clock-in after the scheduled start. A red **Missing clock-out** label appears after the Pacific workday and scheduled end have both passed. A punch spanning midnight appears with the first overlapping shift near clock-in, including an early arrival. Unmatched punches appear on read-only **Unscheduled** cards on their start date. Clock-in rules and payroll totals use the time clock. Managers and admins see punch times and warnings for the team. Only admins can inspect device evidence and correct punches.
+- Schedule changes and claims are recorded in **Activity**. Refresh after a concurrent change.
 
 ## Time clock
 

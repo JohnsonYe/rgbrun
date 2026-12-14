@@ -33,7 +33,9 @@ describeLocal('Staff invitations', () => {
     mockSend.mockReset();
   });
 
-  it.each(['admin', 'employee'])('invites and activates a %s without temporary access', async role => {
+  it.each([
+    ['admin', 'Admin'], ['manager', 'Manager'], ['employee', 'Employee'],
+  ])('invites and activates a %s without temporary access', async (role, label) => {
     const email = role + '@example.com';
     const result = await invite(owner, { name: '  ' + name + '  ', email: email.toUpperCase(), role });
     expect(result).toEqual({ name, email, role });
@@ -48,7 +50,7 @@ describeLocal('Staff invitations', () => {
       expect(part.Charset).toBe('UTF-8');
       expect(part.Data).toContain(name);
       expect(part.Data).toContain(email);
-      expect(part.Data).toContain(role === 'admin' ? 'Admin' : 'Employee');
+      expect(part.Data).toContain(label);
       expect(part.Data).toContain('24 hours');
       expect(part.Data).toContain(url);
     }

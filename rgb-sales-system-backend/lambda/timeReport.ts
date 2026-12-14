@@ -5,7 +5,7 @@ import { HttpError, queryAll } from './store';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const timeZone = 'America/Los_Angeles';
-const pacificDate = new Intl.DateTimeFormat('en-CA', {
+export const pacificDate = new Intl.DateTimeFormat('en-CA', {
   timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
 });
 const pacificHour = new Intl.DateTimeFormat('en-US', {
@@ -13,7 +13,7 @@ const pacificHour = new Intl.DateTimeFormat('en-US', {
 });
 
 // Use UTC dates only as calendar labels. Elapsed time uses the actual Pacific boundaries below.
-function calendarDate(date: string) {
+export function calendarDate(date: string) {
   const value = Date.parse(date);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(value) || value < 0 ||
       !new Date(value).toISOString().startsWith(date)) {
@@ -22,7 +22,7 @@ function calendarDate(date: string) {
   return value;
 }
 
-function midnight(day: number) {
+export function midnight(day: number) {
   // At 08:00 UTC it is 00:00 PST or 01:00 PDT, including on clock-change days.
   const reference = day + 8 * HOUR;
   return reference - Number(pacificHour.format(reference)) * HOUR;
