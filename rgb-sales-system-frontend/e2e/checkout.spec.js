@@ -173,3 +173,67 @@ test("a pending employee receives a new invitation and joins as an admin", async
   await expect(member).toContainText("Active");
   await expect(member.getByRole("button", { name: "Make employee" })).toBeVisible();
 });
+
+test("a manager publishes an open shift and sees the employee who claimed it", async ({ page, context, credentials }) => {
+  const manager = await context.newPage();
+  const cashier = await context.newPage();
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" })
+    .format(Date.now() + 14 * 86400000);
+  const openShift = tab => tab.getByRole("button", { name: /Open shift\b/i });
+
+  await test.step("Invite a manager and create an employee", async () => {
+    await addEmployee(page, credentials.rootInitial, randomUUID());
+    await click(page, "Invite by email");
+    await enterStaffDetails(page, "Morgan Lee", "manager@example.org");
+    await page.getByLabel("Role", { exact: true }).selectOption("manager");
+    await click(page, "Send invitation");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    const message = credentials.messages[0].Content.Simple.Body.Text.Data;
+    expect(message).toContain("Manager");
+    const link = message.match(/https:\/\/sales\.example\.com\/(#invite=[a-zA-Z0-9_-]{43})/);
+    expect(link).toBeTruthy();
+    await manager.goto("/" + link[1]);
+    await manager.getByLabel("New password", { exact: true }).fill(randomUUID());
+    await click(manager, "Accept invitation");
+  });
+
+  await test.step("Access inventory and schedule an open shift as manager", async () => {
+    await manager.getByRole("link", { name: "Inventory" }).click();
+    await expect(manager.getByRole("button", { name: "Add item" })).toBeVisible();
+    await expect(manager.getByRole("link", { name: /Team|Activity/ })).toHaveCount(0);
+    await manager.getByRole("link", { name: "Schedule" }).click();
+    await click(manager, "New shift");
+    const editor = manager.getByRole("dialog", { name: "New shift" });
+    await editor.getByLabel("Date", { exact: true }).fill(date);
+    await editor.getByLabel("Start time").fill("10:00");
+    await editor.getByLabel("End time").fill("16:00");
+    await click(editor, "Create shift");
+    await expect(openShift(manager)).toBeVisible();
+  });
+
+  await test.step("Claim the shift as an employee on mobile", async () => {
+    await cashier.setViewportSize({ width: 390, height: 844 });
+    await cashier.goto("/");
+    await signIn(cashier, employee, credentials.employeeInitial);
+    await setPassword(cashier, randomUUID());
+    await cashier.getByRole("link", { name: "Schedule" }).click();
+    await cashier.getByLabel("Go to date").fill(date);
+    await expect(openShift(cashier)).toBeVisible();
+    await expect(cashier.getByRole("button", { name: "New shift" })).toHaveCount(0);
+    await openShift(cashier).click();
+    await expect(cashier.getByRole("button", { name: /Edit shift|Delete shift|Copy shift/ })).toHaveCount(0);
+    await cashier.getByRole("button", { name: /I[’']ll work this shift/i }).click();
+    await expect(cashier.getByRole("dialog")).toBeHidden();
+    await expect(openShift(cashier)).toHaveCount(0);
+  });
+
+  await test.step("Verify the saved assignment from the manager's calendar", async () => {
+    await manager.reload();
+    await manager.getByLabel("Go to date").fill(date);
+    await manager.getByRole("button", { name: /Casey Reed/ }).click();
+    const editor = manager.getByRole("dialog", { name: "Edit shift" });
+    await expect(editor.getByLabel("Assign to")).toHaveValue(employee);
+    await expect(editor.getByLabel("Start time")).toHaveValue("10:00");
+    await expect(editor.getByLabel("End time")).toHaveValue("16:00");
+  });
+});

@@ -11,6 +11,7 @@ const actor: Actor = {
 const input = { name: 'Lee', email: 'staff@example.com', role: 'admin' };
 
 it('limits invitations to active admins and protects the root identity', async () => {
+  await expect(invite({ ...actor, role: 'manager' }, input)).rejects.toMatchObject({ status: 403 });
   await expect(invite({ ...actor, role: 'employee' }, input)).rejects.toMatchObject({ status: 403 });
   await expect(invite({ ...actor, mustChangePassword: true }, input)).rejects.toMatchObject({ status: 403 });
   await expect(invite(actor, { ...input, email: 'ROOT@example.org' })).rejects.toMatchObject({ status: 403 });

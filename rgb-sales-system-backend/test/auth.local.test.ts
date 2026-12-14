@@ -75,8 +75,14 @@ describeLocal('Accounts on DynamoDB', () => {
       await expect(login({ email: employee, password: wrong })).rejects.toMatchObject({ status: 401 });
     }
     await expect(manageUser(await session(second.token), promote)).rejects.toMatchObject({ status: 403 });
-    await manageUser(owner, promote);
+    const manager = await manageUser(owner, { ...promote, role: 'manager' });
+    expect(manager.user.role).toBe('manager');
     await expect(session(second.token)).rejects.toMatchObject({ status: 401 });
+    const managerLogin = await login({ email: employee, password });
+    await expect(manageUser(await session(managerLogin.token), { ...promote, email: 'other@example.com' }))
+      .rejects.toMatchObject({ status: 403 });
+    await manageUser(owner, promote);
+    await expect(session(managerLogin.token)).rejects.toMatchObject({ status: 401 });
     const adminLogin = await login({ email: employee, password });
     const admin = await session(adminLogin.token);
     expect(admin).toMatchObject({ name: 'Sam Lee', role: 'admin' });

@@ -1,0 +1,152 @@
+.slot-editor fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.slot-editor label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.slot-editor :is(input, select) {
+  min-height: 44px;
+  font-weight: 400;
+}
+
+.slot-date, .slot-actions, .slot-picker-nav, .slot-picker-count {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.slot-date {
+  align-items: end;
+}
+
+.slot-date label {
+  flex: 1;
+}
+
+.slot-date button {
+  min-height: 44px;
+}
+
+.slot-hours {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.slot-hint, .slot-list, .slot-picker-count {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.slot-hint {
+  margin: 6px 0 14px;
+}
+
+.slot-actions {
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  justify-content: end;
+  flex-wrap: wrap;
+}
+
+.slot-editor .slot-delete, .slot-picker button {
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 36px;
+}
+
+.slot-editor .slot-delete {
+  margin-right: auto;
+  color: #ad2027;
+}
+
+.slot-editor .slot-delete:hover {
+  background: var(--color-danger-soft);
+}
+
+.slot-editor .slot-confirm {
+  background: #ad2027;
+}
+
+.slot-picker {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 8px 12px;
+}
+
+.slot-picker-nav, .slot-picker-count {
+  justify-content: space-between;
+}
+
+.slot-picker-nav button {
+  width: 40px;
+  font-size: 22px;
+}
+
+.slot-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.slot-days span {
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--muted);
+  padding-block: 4px;
+}
+
+.slot-picker button:enabled:hover, .slot-picker-count button {
+  background: var(--color-primary-soft);
+  color: var(--accent);
+}
+
+.slot-picker button[aria-pressed=true]:enabled {
+  background: var(--accent);
+  color: white;
+}
+
+dialog.slot-editor button:disabled {
+  cursor: not-allowed;
+}
+
+.slot-picker-count {
+  margin-top: 8px;
+  min-height: 36px;
+}
+
+.slot-list {
+  margin: 4px 0;
+  max-height: 6em;
+  overflow: auto;
+}
+
+@media (max-width: 480px) {
+  .slot-editor .slot-delete {
+    width: 100%;
+    order: 1;
+  }
+  .slot-editor :is(.btn-secondary, .btn-primary, input) {
+    padding-inline: 8px;
+  }
+  .slot-picker {
+    padding-inline: 6px;
+  }
+}

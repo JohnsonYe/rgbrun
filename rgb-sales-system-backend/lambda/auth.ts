@@ -10,7 +10,17 @@ export function isRoot(email: string) {
 }
 
 export type Body = Record<string, unknown>;
-type Role = 'admin' | 'employee';
+export type Role = 'admin' | 'manager' | 'employee';
+
+export function canManageStaffing(role: Role) {
+  return role === 'admin' || role === 'manager';
+}
+
+export function staffRole(input: unknown): Role {
+  if (input === 'admin' || input === 'manager' || input === 'employee') return input;
+  throw new HttpError(400, 'Choose admin, manager or employee.');
+}
+
 type Account = {
   name?: string;
   email: string;
@@ -216,9 +226,7 @@ export async function manageUser(actor: Actor, { action, email: input, role, nam
   if (action !== 'create' && action !== 'role' && action !== 'reset') {
     throw new HttpError(400, 'Choose a valid account action.');
   }
-  if (action === 'role' && role !== 'admin' && role !== 'employee') {
-    throw new HttpError(400, 'Choose admin or employee.');
-  }
+  const nextRole = action === 'role' ? staffRole(role) : undefined;
   const newName = action === 'create' ? staffName(name) : undefined;
   const existing = await getAccount(email);
   if (action === 'create' && existing) throw new HttpError(409, 'That email is already registered.');
@@ -229,8 +237,8 @@ export async function manageUser(actor: Actor, { action, email: input, role, nam
   if (action === 'role' && existing?.mustChangePassword) {
     throw new HttpError(409, 'The employee needs to finish password setup first.');
   }
-  const account: Account = action === 'role' && existing
-    ? { ...existing, role: role as Role, version: randomUUID() }
+  const account: Account = nextRole && existing
+    ? { ...existing, role: nextRole, version: randomUUID() }
     : { email, name: newName ?? existing?.name, role: 'employee', mustChangePassword: true, ...await initialCredentials() };
   await transact([
     requireVersion(actor), saveAccount(account, existing?.version),

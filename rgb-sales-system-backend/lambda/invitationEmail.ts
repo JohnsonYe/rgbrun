@@ -1,3 +1,5 @@
+import type { Role } from './auth';
+
 export const INVITE_HOURS = 24;
 
 function escapeHtml(value: string) {
@@ -7,8 +9,8 @@ function escapeHtml(value: string) {
 
 const utf8 = (Data: string) => ({ Charset: 'UTF-8', Data });
 
-export function invitationContent(name: string, email: string, role: 'admin' | 'employee', url: string) {
-  const roleLabel = role === 'admin' ? 'Admin' : 'Employee';
+export function invitationContent(name: string, email: string, role: Role, url: string) {
+  const roleLabel = role[0].toUpperCase() + role.slice(1);
   const greeting = `Hi ${name},`;
   const intro = 'You’ve been invited to join the RGB Run team. Set a password to start using the staff app.';
   const expiry = `This link expires in ${INVITE_HOURS} hours and can only be used once.`;

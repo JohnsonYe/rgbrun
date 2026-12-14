@@ -3,6 +3,8 @@ import { api } from "../api";
 import "./Management.css";
 
 const labels = {
+  "schedule.view": "Viewed schedule", "schedule.create": "Created shifts", "schedule.edit": "Edited shift",
+  "schedule.claim": "Claimed shift", "schedule.delete": "Removed shift",
   "time.view": "Viewed hours", "time.in": "Clocked in", "time.out": "Clocked out", "time.edit": "Corrected shift",
   login: "Signed in", logout: "Signed out", "password.change": "Set password",
   "user.create": "Created employee", "user.reset": "Reset password", "user.role": "Changed role",
@@ -18,6 +20,13 @@ const timestamp = new Intl.DateTimeFormat("en-US", {
 const price = cents => "$" + (cents / 100).toFixed(2);
 
 function Details({ event: { target, details, actor } }) {
+  if (Array.isArray(details?.after)) {
+    const summary = slot => (slot.email || "Open shift") + " · " + timestamp.format(slot.start) + " – " + timestamp.format(slot.end);
+    return <>
+      {details.before && <div>Previous · {summary(details.before)}</div>}
+      {details.after.map(slot => <div key={slot.id}>{summary(slot)}</div>)}
+    </>;
+  }
   if (details?.before && details.after) {
     const times = ({ start, end }) => timestamp.format(start) + " – " + (end ? timestamp.format(end) : "Open");
     return <>{target}<div>{times(details.before)} → {times(details.after)}</div>{details.reason}</>;

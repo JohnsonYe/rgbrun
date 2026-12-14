@@ -1,8 +1,10 @@
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
-import { authenticate, changePassword, listUsers, login, logout, manageUser, publicUser } from './auth';
+import { authenticate, canManageStaffing, changePassword, listUsers, login, logout, manageUser, publicUser } from './auth';
 import { clockIn, clockOut, editShift } from './shifts';
 import { locationFix, punchEvidence, site } from './location';
+import { scheduleReport } from './scheduleReport';
+import { changeSchedule } from './scheduleStore';
 import { timeReport } from './timeReport';
 import { invite, acceptInvite } from './invites';
 import { createSnackSale, listInventory, manageInventory } from './inventory';
@@ -33,6 +35,11 @@ async function route(event: APIGatewayProxyEvent) {
   if (path === 'GET /me') return { user: publicUser(actor) };
   if (actor.mustChangePassword) throw new HttpError(403, 'Set your password first.');
 
+  if (path === 'GET /schedule') {
+    const report = await scheduleReport(actor, query?.first);
+    return auditedRead(email, 'schedule', report, report.first);
+  }
+  if (path === 'POST /schedule') return changeSchedule(actor, body);
   if (path === 'GET /time') {
     const report = await timeReport(actor, query);
     return auditedRead(email, 'time', { ...report, site }, query?.scope === 'team' ? 'Team' : email);
@@ -57,6 +64,10 @@ async function route(event: APIGatewayProxyEvent) {
     }
   }
   if (path === 'GET /inventory') return auditedRead(email, 'inventory', await listInventory());
+  if (resource === '/inventory' && ['POST', 'PUT', 'DELETE'].includes(method)) {
+    if (!canManageStaffing(actor.role)) throw new HttpError(403, 'Manager or admin access required.');
+    return manageInventory(email, method, body);
+  }
   if (actor.role !== 'admin') throw new HttpError(403, 'Admin access required.');
   if (path === 'PUT /time') {
     await editShift(actor, body);
@@ -66,9 +77,6 @@ async function route(event: APIGatewayProxyEvent) {
   if (path === 'GET /users') return auditedRead(email, 'users', await listUsers());
   if (path === 'POST /users') return manageUser(actor, body);
   if (path === 'GET /audit') return auditedRead(email, 'audit', await auditPage(query?.cursor));
-  if (resource === '/inventory' && ['POST', 'PUT', 'DELETE'].includes(method)) {
-    return manageInventory(email, method, body);
-  }
   throw new HttpError(404, 'Unknown route.');
 }
 

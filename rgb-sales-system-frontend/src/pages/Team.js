@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, post } from "../api";
+import { roleLabel, roleNames } from "../roles";
 import Dialog from "../components/Modal/Dialog";
 import "./Management.css";
 
@@ -17,11 +18,10 @@ function uniqueStaff(people) {
   return Array.from(byEmail.values());
 }
 
-function TeamDialog({ action, person, close, saved }) {
+function TeamDialog({ action, person, nextRole, close, saved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const replaceInvite = action === "role" && person.invited;
-  const nextRole = person?.role === "admin" ? "employee" : "admin";
 
   async function submit(event) {
     event.preventDefault();
@@ -53,7 +53,7 @@ function TeamDialog({ action, person, close, saved }) {
           <p className="team-notice">
             {action === "reset" ? <>Restore the temporary password for <strong>{person.email}</strong>?
               They’ll need to set a new password at their next sign-in.</> :
-              <>Make <strong>{person.email}</strong> an {nextRole}?{" "}
+              <>Change the role for <strong>{person.email}</strong> to <strong>{roleNames[nextRole]}</strong>?{" "}
                 {replaceInvite
                   ? "We’ll email a new invitation that expires in 24 hours. The previous link will stop working."
                   : "This will sign them out."}
@@ -73,11 +73,11 @@ function TeamDialog({ action, person, close, saved }) {
             <div className="form-group">
               <label htmlFor="role">Role</label>
               <select id="role" name="role">
-                <option value="employee">Employee</option>
-                <option value="admin">Admin</option>
+                {Object.entries(roleNames).map(([role, label]) =>
+                  <option key={role} value={role}>{label}</option>)}
               </select>
             </div>
-            <p>Admins can manage staff and stock. The link expires in 24 hours. Sending another invite replaces the previous link.</p>
+            <p>Managers can edit inventory and schedules. Admins can also manage staff and timecards. The link expires in 24 hours and replaces any previous invitation.</p>
           </> : <p>For in-person setup, share the temporary employee password privately. They’ll change it at first sign-in.</p>}
         </>}
         {error && <div className="error-banner" role="alert">{error}</div>}
@@ -160,7 +160,7 @@ export default function Team({ user }) {
                   <strong dir="auto">{name || person.email}</strong>
                   {name && name !== person.email && <span>{person.email}</span>}
                 </td>
-                <td>{person.isRoot ? "Root admin" : person.role === "admin" ? "Admin" : "Employee"}</td>
+                <td>{roleLabel(person)}</td>
                 <td><span className={status === "Active" ? "active-staff" : "pending"}>{status}</span>
                   {editable && person.mustChangePassword && <small className="setup-note">
                     They must set a personal password before promotion.
@@ -168,10 +168,12 @@ export default function Team({ user }) {
                 </td>
                 <td><div className="staff-actions">
                   {!editable && (person.email === user.email ? "You" : "Protected")}
-                  {editable && !person.mustChangePassword && <button className="btn-row"
-                    onClick={() => setDialog({ action: "role", person })}>
-                    Make {person.role === "admin" ? "employee" : "admin"}
-                  </button>}
+                  {editable && !person.mustChangePassword && Object.keys(roleNames)
+                    .filter(role => role !== person.role)
+                    .map(nextRole => <button key={nextRole} className="btn-row"
+                      onClick={() => setDialog({ action: "role", person, nextRole })}>
+                      Make {nextRole}
+                    </button>)}
                   {editable && !person.invited && person.role === "employee" && <button className="btn-row"
                     onClick={() => setDialog({ action: "reset", person })}>Reset password</button>}
                 </div></td>

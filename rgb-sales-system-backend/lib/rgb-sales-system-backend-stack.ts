@@ -69,6 +69,7 @@ export class RgbSalesSystemBackendStack extends cdk.Stack {
     // API Gateway controls the verb and resource. Every request goes through the same role gate.
     const integration = new LambdaIntegration(handler);
     const routes = {
+      schedule: ['GET', 'POST'],
       time: ['GET', 'POST', 'PUT'],
       sales: ['GET', 'POST', 'PUT'], party: ['GET', 'POST', 'PUT'],
       login: ['POST'], password: ['POST'], logout: ['POST'], me: ['GET'],
