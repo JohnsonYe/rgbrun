@@ -36,6 +36,7 @@ async function credentials({ context, baseURL }, use) {
       httpMethod: request.method(),
       resource: url.pathname.slice("/api".length),
       queryStringParameters: Object.fromEntries(url.searchParams),
+      requestContext: { identity: { sourceIp: "127.0.0.1", userAgent: request.headers()["user-agent"] } },
       headers: request.headers(),
       body: request.postData(),
     });

@@ -33,6 +33,7 @@ export default function Navbar({ onCreateSales, onCreateParty, user, signOut }) 
       </NavLink>
       <div className="navbar-center">
         <NavLink to="/" end>Today</NavLink>
+        <NavLink to="/time">Time clock</NavLink>
         <NavLink to="/history-sales">History</NavLink>
         <NavLink to="/party-sales">Party</NavLink>
         {user.role === "admin" && <>
