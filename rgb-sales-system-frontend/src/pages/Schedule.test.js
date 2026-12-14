@@ -1,4 +1,4 @@
-import { render, fireEvent, screen, within, waitFor } from "@testing-library/react";
+import { act, render, fireEvent, screen, within, waitFor } from "@testing-library/react";
 import { api, post } from "../api";
 import Schedule from "./Schedule";
 import Activity from "./Activity";
@@ -44,16 +44,20 @@ test("a lost claim shows the conflict and reloads the week", async () => {
   await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
 });
 
-test("manager can edit, and compare exact actual times, including outstanding punches", async () => {
+test("manager sees actual times and late and missing warnings on the editable shift", async () => {
   const assigned = { ...slot, email: employee.email, name:"Sam", open:false };
-  api.mockResolvedValue({ ...result, slots:[assigned], actual:[
-    { ...assigned, start:start + 72000, end:start + 4200000 },
-    { ...assigned, start:start + 6800000, end:null },
+  api.mockResolvedValue({ ...result, now:start + 86400000, slots:[assigned], actual:[
+    { slotId:slot.id, date, start:start + 72000, end:start + 1200000 },
+    { slotId:slot.id, date, start:start + 1800000, end:null, missingAt:start + 72000000 },
   ] });
   render(<Schedule user={{role:"manager"}} />);
-  const comparison = await screen.findByRole("region",{ name:/Scheduled vs. actual/i });
-  expect(within(comparison).getByText(/:01:12/)).toBeInTheDocument();
-  expect(within(comparison).getByText(/In progress/)).toBeInTheDocument();
+  const card = within(await screen.findByRole("button", {name:/Sam/}));
+  expect(screen.queryByText(/Scheduled vs. actual/i)).toBeNull();
+  expect(card.getByText("Actual")).toBeVisible();
+  expect(card.getByText(/:01:12/)).toBeVisible();
+  expect(card.getByText("Late")).toBeVisible();
+  expect(card.getByText("Missing clock-out")).toBeVisible();
+  expect(card.queryByText(/In progress/)).toBeNull();
   click(/Sam/);
   expect(screen.getByRole("dialog", {name:"Edit shift"})).toBeVisible();
   click("Close");
@@ -62,6 +66,45 @@ test("manager can edit, and compare exact actual times, including outstanding pu
   await screen.findByText("Shift created.");
   await screen.findByRole("button", {name:/Sam/});
   await waitFor(() => expect(post).toHaveBeenCalledWith("/schedule",expect.objectContaining({dates:[date]})));
+});
+
+test("on-time split punches show in progress only on their shift, without a false late warning", async () => {
+  const assigned = {...slot, mine:true, open:false, name:"Sam"};
+  api.mockResolvedValue({...result, now:start + 3000000, slots:[assigned,
+    {...assigned, id:"later", start:start + 7200000, end:start + 10800000}], actual:[
+    {slotId:slot.id, date, start, end:start + 1000000, mine:true},
+    {slotId:slot.id, date, start:start + 2000000, end:null, missingAt:start + 72000000, mine:true},
+  ]});
+  render(<Schedule user={employee} />);
+  expect(await screen.findByText(/In progress/)).toBeVisible();
+  expect(screen.getAllByText("Actual")).toHaveLength(1);
+  expect(screen.queryByText(/Late|Missing clock-out/)).toBeNull();
+});
+
+test("unmatched work gets a read-only card with a missed punch warning", async () => {
+  api.mockResolvedValue({...result, slots:[], now:start + 86400000,
+    actual:[{date, start, end:null, missingAt:start + 72000000, name:"Sam", mine:true}]});
+  render(<Schedule user={{role:"admin"}} />);
+  expect(await screen.findByText("Unscheduled")).toBeVisible();
+  expect(screen.getByText("Missing clock-out")).toBeVisible();
+  expect(screen.queryByRole("button",{name:/Sam/})).toBeNull();
+});
+
+test("overnight punches stay active until the scheduled end even after midnight", async () => {
+  const night = Date.parse(date + "T22:00:00-08:00");
+  const end = night + 5 * 3600000;
+  const report = {...result, now:end - 60000, slots:[{...slot, open:false, name:"Sam", start:night, end}],
+    actual:[{slotId:slot.id, date, start:night, end:null, missingAt:end}]};
+  jest.useFakeTimers();
+  try {
+    api.mockResolvedValue(report);
+    render(<Schedule user={{role:"manager"}} />);
+    expect(await screen.findByText(/In progress/)).toBeVisible();
+    api.mockResolvedValue({...report, now:end});
+    await act(async () => { jest.advanceTimersByTime(60000); });
+    expect(screen.getByText("Missing clock-out")).toBeVisible();
+    expect(screen.queryByText("Late")).toBeNull();
+  } finally { jest.useRealTimers(); }
 });
 
 test("week navigation, errors and retry", async () => {
@@ -74,6 +117,7 @@ test("week navigation, errors and retry", async () => {
   expect(api).toHaveBeenLastCalledWith("/schedule?first=" + addDays(first,7),expect.anything());
   click("Previous week");
   expect(api).toHaveBeenLastCalledWith("/schedule?first=" + first,expect.anything());
+  await screen.findByRole("button", {name:/Open shift /});
 });
 
 test("activity shows the previous and new assignee for schedule changes", async () => {

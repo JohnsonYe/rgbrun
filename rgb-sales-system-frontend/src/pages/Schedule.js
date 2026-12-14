@@ -29,6 +29,50 @@ function WeekTools({ date, first, change, refresh }) {
   </div>;
 }
 
+function attendanceCards({ slots, actual }) {
+  const bySlot = new Map();
+  const extra = [];
+  for (const punch of actual) {
+    if (punch.slotId) {
+      if (!bySlot.has(punch.slotId)) bySlot.set(punch.slotId, []);
+      bySlot.get(punch.slotId).push(punch);
+    } else {
+      extra.push({ ...punch, id:"worked-" + punch.email + "-" + punch.start, unscheduled:true, punches:[punch] });
+    }
+  }
+  const planned = slots.map(slot => ({ ...slot, punches:bySlot.get(slot.id) || [] }));
+  return [...planned, ...extra].sort((a, b) => a.start - b.start);
+}
+
+function ShiftCard({ slot, manage, select, now }) {
+  const available = slot.open && slot.start > now;
+  const editable = manage && !slot.unscheduled;
+  const late = !slot.unscheduled && slot.punches[0]?.start > slot.start;
+  const missing = slot.punches.some(punch => punch.missingAt <= now);
+  const base = available ? "vacant" : slot.mine ? "own" : "";
+  const alert = missing ? "missing" : late ? "late" : "";
+  const style = ("shift-card " + base + " " + alert).trim();
+  const body = <>
+    <strong>{slot.name}</strong>
+    <span className="shift-plan">{slot.unscheduled ? "Unscheduled" : timeRange(slot)}</span>
+    {slot.mine && <small>You</small>}
+    {slot.open && <small>{available ? (manage ? "Unassigned" : "Pick up shift") : "Closed"}</small>}
+    {slot.punches.length > 0 && <span className="punch-list">
+      <b>Actual</b>
+      {slot.punches.map(punch => <span key={punch.start}>
+        {timeRange(punch, true, missing)}
+      </span>)}
+    </span>}
+    {(late || missing) && <span className="shift-flags">
+      {late && <b className="late-flag">Late</b>}
+      {missing && <b className="missing-flag">Missing clock-out</b>}
+    </span>}
+  </>;
+  return editable || available
+    ? <button className={style} onClick={() => select({ date:slot.date, slot })}>{body}</button>
+    : <div className={style}>{body}</div>;
+}
+
 function DayColumn({ day, slots, manage, select, now }) {
   const title = formatDate(day, fullDate);
   return <section className="shift-day" aria-label={title}>
@@ -36,19 +80,7 @@ function DayColumn({ day, slots, manage, select, now }) {
       {formatDate(day, { weekday:"short" })} <span>{Number(day.slice(-2))}</span>
     </h3>
     <div className="day-list">
-      {slots.map(slot => {
-        const available = slot.open && slot.start > now;
-        const style = "shift-card" + (available ? " vacant" : slot.mine ? " own" : "");
-        const body = <>
-          <strong>{slot.name}</strong>
-          <span>{timeRange(slot)}</span>
-          {slot.mine && <small>You</small>}
-          {slot.open && <small>{available ? (manage ? "Unassigned" : "Pick up shift") : "Closed"}</small>}
-        </>;
-        return manage || available
-          ? <button className={style} key={slot.id} onClick={() => select({ date:day, slot })}>{body}</button>
-          : <div key={slot.id} className={style}>{body}</div>;
-      })}
+      {slots.map(slot => <ShiftCard key={slot.id} {...{slot, manage, select, now}} />)}
       {manage && day >= minDate && day <= maxDate
         ? <button className="day-add" aria-label={"Add shift on " + title} onClick={() => select({date:day})}>+ Add</button>
         : slots.length === 0 && <span className="day-empty">No shifts</span>}
@@ -71,33 +103,6 @@ function ClaimShift({ slot, onClose, onClaim }) {
   </Dialog>;
 }
 
-function Comparison({ data, manage, mine }) {
-  const rows = new Map();
-  function add(entry, group) {
-    if (entry.open || ((!manage || mine) && !entry.mine)) return;
-    const key = entry.date + "/" + (entry.email || "me");
-    if (!rows.has(key)) rows.set(key, { key, name:entry.name, date:entry.date, planned:[], worked:[] });
-    rows.get(key)[group].push(entry);
-  }
-  data.slots.forEach(slot => add(slot, "planned"));
-  data.actual.forEach(period => add(period, "worked"));
-  if (!rows.size) return null;
-  const sorted = [...rows.values()].sort((a,b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
-  return <section className="shift-comparison" aria-labelledby="comparison-title">
-    <h2 id="comparison-title">Scheduled vs. actual{!manage || mine ? " · My hours" : ""}</h2>
-    <div className="comparison-row comparison-head" aria-hidden="true">
-      <span>Staff</span><span>Date</span><span>Scheduled</span><span>Clock in – clock out</span>
-    </div>
-    {sorted.map(row => <div className="comparison-row" key={row.key}>
-      <strong>{row.name}</strong><span>{formatDate(row.date, { ...shortDate, weekday:"short" })}</span>
-      <div><small>Scheduled</small>{row.planned.length ? row.planned.map(slot =>
-        <span key={slot.id}>{timeRange(slot)}</span>) : "Unscheduled"}</div>
-      <div><small>Clock in – clock out</small>{row.worked.length ? row.worked.map(period =>
-        <span key={period.start}>{timeRange(period,true)}</span>) : "No punches"}</div>
-    </div>)}
-  </section>;
-}
-
 export default function Schedule({ user }) {
   const manage = canManageStaffing(user.role);
   const [date, setDate] = useState(() => isoDay(Date.now()));
@@ -116,7 +121,7 @@ export default function Schedule({ user }) {
     setError("");
     setData(null);
     api("/schedule?first=" + first, { signal:request.signal }).then(result => {
-      if (!request.signal.aborted) setData(result);
+      if (!request.signal.aborted) setData({ ...result, received:Date.now() });
     }).catch(err => { if (!request.signal.aborted) setError(err.message); });
     return () => request.abort();
   }, [first, revision]);
@@ -126,6 +131,16 @@ export default function Schedule({ user }) {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [selection]);
+
+  useEffect(() => {
+    if (!data || selection) return;
+    const deadlines = data.actual.map(punch => punch.missingAt).filter(at => at > data.now);
+    if (!deadlines.length) return;
+    // Fetch fresh punches at the deadline in case the employee clocked out in another tab.
+    const delay = Math.min(...deadlines) - data.now - (Date.now() - data.received);
+    const timer = setTimeout(refresh, Math.max(0, delay));
+    return () => clearTimeout(timer);
+  }, [data, selection]);
 
   async function save(body) {
     try {
@@ -144,7 +159,7 @@ export default function Schedule({ user }) {
     refresh();
   }
 
-  const visible = data?.slots.filter(slot => filter === "Team" ||
+  const visible = data && attendanceCards(data).filter(slot => filter === "Team" ||
     (filter === "My shifts" ? slot.mine : slot.open && slot.start > data.now));
   return <div className="schedule">
     <div className="page-header">
@@ -167,7 +182,6 @@ export default function Schedule({ user }) {
               manage={manage} select={select} now={data.now} />;
           })}
         </div>
-        {filter !== "Open shifts" && <Comparison data={data} manage={manage} mine={filter === "My shifts"} />}
       </>}
     {selection && (manage
       ? <SlotEditor {...selection} staff={data.staff} onClose={() => select(null)} onSave={save} />

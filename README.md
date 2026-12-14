@@ -14,11 +14,11 @@ Staff sign in with a case-insensitive email and a case-sensitive password. An ac
 
 ## Schedule
 
-The calendar runs Wednesday through Tuesday in Pacific time. Everyone can see staff names, filter to **My shifts** or **Open shifts**, and view their own punch comparison. Employees can select a future open shift and choose **I’ll work this shift**. The first successful claim assigns it. Only managers and admins can change or remove an assignment.
+The calendar runs Wednesday through Tuesday in Pacific time. Everyone can see staff names, filter to **My shifts** or **Open shifts**, and view their own punch times. Employees can select a future open shift and choose **I’ll work this shift**. The first successful claim assigns it. Only managers and admins can change or remove an assignment.
 
 - Use **New shift** or **+ Add** on a day. Choose a person or leave the shift open. An earlier end time means the next day. The calendar rejects missing or ambiguous daylight saving times.
 - Use **Add dates** during creation or **Copy shift** on an existing shift to choose up to 31 dates. Each copy can be changed independently. If an assignment overlaps another shift, the whole batch is rejected.
-- **Scheduled vs. actual** groups planned shifts and recorded clock intervals by person and Pacific date. A punch spanning midnight appears with the first overlapping shift near clock-in, including an early arrival. Unmatched punches appear on their start date. Clock-in rules and payroll totals use the time clock. Managers and admins see the comparison for the team. Only admins can inspect device evidence and correct punches.
+- Each shift card shows **Actual** punch times. An amber **Late** label marks a first clock-in after the scheduled start. A red **Missing clock-out** label appears after the Pacific workday and scheduled end have both passed. A punch spanning midnight appears with the first overlapping shift near clock-in, including an early arrival. Unmatched punches appear on read-only **Unscheduled** cards on their start date. Clock-in rules and payroll totals use the time clock. Managers and admins see punch times and warnings for the team. Only admins can inspect device evidence and correct punches.
 - Schedule changes and claims are recorded in **Activity**. Refresh after a concurrent change.
 
 ## Time clock

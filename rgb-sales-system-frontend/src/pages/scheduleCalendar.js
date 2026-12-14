@@ -21,11 +21,12 @@ const punchClock = new Intl.DateTimeFormat("en-US", {
   timeZone, hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName:"short",
 });
 
-export function timeRange({ date, start, end }, exact = false) {
+export function timeRange({ date, start, end }, exact = false, missing = false) {
   const formatter = exact ? punchClock : displayClock;
   const day = isoDay(start);
   const label = { month: "short", day: "numeric" };
   const prefix = date && date !== day ? formatDate(day, label) + " · " : "";
+  if (end == null && missing) return prefix + formatter.format(start);
   const finish = end == null ? "In progress" : formatter.format(end);
   const next = end != null && isoDay(end) !== day ? " (" + formatDate(isoDay(end), label) + ")" : "";
   return prefix + formatter.format(start) + " – " + finish + next;

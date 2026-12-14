@@ -27,7 +27,11 @@ async function attendance(person: Person, actor: Actor, slots: Slot[], first: st
       slot.date <= addDays(punched, 1));
     const date = active?.date ?? punched;
     if (date < first || date > last) return [];
-    return [{ date, start, end, mine, name: displayName(person),
+    // Wait for both the Pacific workday and any scheduled overnight hours to finish.
+    const missingAt = end === null
+      ? Math.max(midnight(calendarDate(addDays(date, 1))), active?.end ?? 0)
+      : undefined;
+    return [{ slotId: active?.id, date, start, end, missingAt, mine, name: displayName(person),
       email: canManageStaffing(actor.role) ? email : undefined }];
   });
 }

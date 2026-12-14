@@ -24,7 +24,7 @@
 .schedule-filters button { background: transparent; border-color: transparent; color: var(--muted); }
 .schedule-filters button[aria-pressed=true] { background: #dfeaff; color: #0c459f; }
 .week-tools button:hover, .schedule-filters button:hover, .day-add:hover { color: var(--accent); background: #edf4ff; }
-.shift-week, .shift-comparison {
+.shift-week {
   background: white;
   border: 1px solid var(--line);
   border-radius: 15px;
@@ -84,22 +84,20 @@ button.shift-card { cursor: pointer; }
 button.shift-card:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .day-add, .day-empty { text-align: center; font-size: 13px; color: var(--muted); padding: 10px; }
 .day-add { border-style: dashed; }
-.shift-comparison { margin-top: 24px; }
-.shift-comparison h2 { padding: 20px; }
-.comparison-row {
+.shift-card.late { background: #fff6df; border-left-color: #ca7700; color: #663b04; }
+.shift-card.missing { background: #fff0ef; border-left-color: #c93138; color: #822229; }
+.punch-list {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(110px, .8fr) 1.4fr 2fr;
-  align-items: baseline;
-  padding: 14px 20px;
-  gap: 12px;
-  border-top: 1px solid var(--line);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  gap: 3px;
+  border-top: 1px solid rgb(35 53 79 / 15%);
+  margin-top: 4px;
+  padding-top: 6px;
 }
-.comparison-row div { display: grid; gap: 4px; }
-.comparison-head, .comparison-row small { color: var(--muted); font-size: 13px; font-weight: 600; }
-.comparison-head { background: #f9fbfe; padding-block: 10px; }
-.comparison-row small { display: none; }
+.punch-list > span { text-wrap: balance; }
+.shift-flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.shift-flags b { padding: 3px 7px; border-radius: 5px; line-height: 1.35; }
+.late-flag { background: #ffe2a3; color: #633600; }
+.missing-flag { background: #ae202e; color: white; }
 .shift-success { color: #075f49; font-weight: 600; }
 .claim-dialog { max-width: 420px; }
 .claim-dialog p { margin-bottom: 4px; }
@@ -113,7 +111,8 @@ button.shift-card:hover { box-shadow: inset 0 0 0 1px currentColor; }
   .day-list { min-height: 0; align-content: center; padding: 10px; }
   .day-empty { text-align: left; }
   .shift-card { grid-template-columns: 1fr auto; align-items: center; padding: 10px 12px; }
-  .shift-card span { grid-row: 2; }
+  .shift-plan { grid-row: 2; }
+  .punch-list, .shift-flags { grid-column: 1 / -1; }
   .shift-card small { grid-area: 1/2/3/3; }
 }
 @media (max-width: 720px) {
@@ -122,8 +121,4 @@ button.shift-card:hover { box-shadow: inset 0 0 0 1px currentColor; }
   .week-range h2 { font-size: 16px; text-align: center; }
   .schedule button, .week-jump input { min-height: 44px; }
   .schedule-filters button { flex: 1; padding-inline: 2px; font-size: 13px; }
-  .comparison-head { display: none; }
-  .comparison-row { grid-template-columns: 1fr 1.2fr; padding: 14px; gap: 8px; font-size: 13px; }
-  .comparison-row small { display: block; }
-  .shift-comparison h2 { padding: 14px; font-size: 16px; }
 }
