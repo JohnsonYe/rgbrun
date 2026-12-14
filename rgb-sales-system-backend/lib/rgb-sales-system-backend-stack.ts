@@ -67,7 +67,8 @@ export class RgbSalesSystemBackendStack extends cdk.Stack {
       deployOptions: { stageName: 'prod', throttlingRateLimit: 30, throttlingBurstLimit: 60 },
     });
     // API Gateway controls the verb and resource. Every request goes through the same role gate.
-    const integration = new LambdaIntegration(handler);
+    // Keep per-method production grants. Console test grants would exceed Lambda's 20 KB policy limit.
+    const integration = new LambdaIntegration(handler, { allowTestInvoke: false });
     const routes = {
       schedule: ['GET', 'POST'],
       time: ['GET', 'POST', 'PUT'],
