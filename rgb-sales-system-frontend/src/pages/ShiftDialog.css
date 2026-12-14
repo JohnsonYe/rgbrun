@@ -1,0 +1,74 @@
+dialog.modal.shift-dialog {
+  width: min(640px, calc(100% - 2rem));
+  max-width: 640px;
+}
+
+.shift-identity, .shift-dialog-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.shift-identity {
+  padding: 12px 16px;
+  background: var(--color-surface-alt);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+}
+
+.shift-identity strong {
+  color: var(--ink);
+  display: block;
+  font-size: 16px;
+}
+
+.shift-dialog fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.shift-hint, .shift-edit-note {
+  margin: 16px 0 12px;
+  color: var(--muted);
+}
+
+.shift-edit-note { font-size: 13px; }
+.shift-edit-note div { color: var(--ink); }
+
+.shift-punches {
+  display: grid;
+  gap: 0 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+}
+
+.shift-punches .form-group { min-width: 0; }
+
+.shift-dialog details {
+  border-block: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.shift-dialog summary {
+  padding-block: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.shift-dialog details h2 { font-size: 14px; margin: 0 0 6px; }
+
+.shift-dialog details dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+.shift-dialog dt { color: var(--muted); }
+.shift-dialog dd { margin: 0; }
+.shift-dialog-actions { justify-content: flex-end; margin-top: 20px; }

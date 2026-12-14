@@ -4,6 +4,7 @@ import HistorySales from "../../pages/HistorySales";
 import PartySales from "../../pages/PartySales";
 import Inventory from "../../pages/Inventory";
 import Team from "../../pages/Team";
+import TimeClock from "../../pages/TimeClock";
 import Activity from "../../pages/Activity";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import "./MainContent.css";
@@ -17,6 +18,7 @@ function MainContent({
     <main className="main-content">
       <Routes>
         <Route path="/" element={<TodaySales globalTodaySales={globalTodaySales} setGlobalTodaySales={setGlobalTodaySales} />} />
+        <Route path="/time" element={<TimeClock user={user} />} />
         <Route path="/history-sales" element={<HistorySales />} />
         <Route path="/party-sales" element={<PartySales key={key} />} />
         {user.role === "admin" && <>

@@ -1,0 +1,106 @@
+.time-clock { max-width: 1050px; margin-inline: auto; font-variant-numeric: tabular-nums; }
+.time-clock h2 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+.time-clock button { min-height: 40px; cursor: pointer; }
+.time-clock button:disabled { opacity: .52; cursor: not-allowed; transform: none; box-shadow: none; }
+.time-clock :is(button, input):focus-visible { outline: 3px solid #4388ed; outline-offset: 2px; }
+.time-tabs, .time-date { display: flex; gap: 4px; align-items: center; }
+.time-tabs { background: #e2e9f4; border-radius: 12px; padding: 4px; }
+.time-tabs button, .time-date button, .time-person, .time-individual button {
+  border: 0; background: transparent; border-radius: 8px; padding: 8px 16px;
+  font-size: 14px; color: var(--muted); font-weight: 600;
+}
+.time-tabs [aria-pressed="true"] { background: white; color: var(--accent); box-shadow: var(--shadow-sm); }
+.time-success, .punch-notice:not(:empty) { margin: 0 0 12px; color: #05654a; font-weight: 600; }
+.punch-panel, .time-records, .hours-summary {
+  border: 1px solid var(--line); border-radius: 18px; background: white; box-shadow: var(--shadow-xs);
+}
+.punch-panel { display: grid; grid-template-columns: 39% 1fr; overflow: hidden; margin-bottom: 28px; }
+.punch-time {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  background: linear-gradient(120deg, #112346, #14396f); color: #d4e4ff; padding: 30px;
+}
+.punch-time strong {
+  font-size: clamp(28px, 3.2vw, 42px); font-weight: 650; letter-spacing: -.03em;
+  color: white; margin-top: 12px; line-height: 1.35; white-space: nowrap;
+}
+.clock-status, .time-live {
+  display: inline-flex; gap: 7px; align-items: center; font-weight: 600; font-size: 13px;
+  border-radius: 20px; padding: 5px 11px; background: #ffffff1c; color: #f3f7ff;
+}
+.clock-status::before, .time-live::before {
+  content: ""; height: 7px; width: 7px; border-radius: 50%; background: currentColor;
+}
+.clock-status.working { color: #8af8d9; background: #007a644d; }
+.punch-worksite { padding: 25px 30px; }
+.punch-worksite > strong { font-size: 17px; display: block; }
+.punch-worksite > span, .punch-worksite p, .time-footnote, .time-empty { color: var(--muted); }
+.punch-worksite p { margin: 10px 0 16px; font-size: 13px; max-width: 60ch; }
+.punch-actions { display: flex; gap: 10px; }
+.punch-actions button { justify-content: center; min-height: 46px; font-size: 15px; flex: 1; }
+.punch-actions button:disabled { opacity: 1; color: #54647a; background: #e7edf5; border-color: transparent; }
+.punch-error { color: #a32a1d; font-weight: 600; margin-bottom: 12px; }
+.time-tools, .time-records h2 { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.time-date { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
+.time-date label { padding-inline: 6px; color: var(--muted); font-size: 12px; }
+.time-date input { display: block; font: 600 14px var(--font-sans); color: var(--ink); background: transparent; border: 0; padding: 0; }
+.time-date button { padding: 4px 9px; color: var(--accent); }
+.time-date button[aria-label] { min-width: 38px; font-size: 22px; }
+.time-date button:hover { background: #ecf3ff; }
+.time-individual { overflow-wrap: anywhere; }
+.time-individual button { padding: 0; color: var(--accent); min-height: 30px; }
+.time-individual span { color: var(--muted); }
+.hours-summary { display: grid; grid-template-columns: repeat(3, 1fr); margin: 16px 0 22px; padding-block: 20px; }
+.hours-summary div { padding: 0 24px; }
+.hours-summary div + div { border-left: 1px solid var(--line); }
+.hours-summary dt { display: flex; gap: 0 10px; flex-wrap: wrap; font-weight: 650; }
+.hours-summary dt span { color: var(--muted); font-weight: 400; }
+.hours-summary dd { margin: 4px 0 0; font-size: 26px; letter-spacing: -.025em; font-weight: 650; }
+.time-records { overflow: hidden; }
+.time-records h2 { font-size: 16px; padding: 18px 24px; }
+.time-records h2 span { font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+.time-records table { width: 100%; border-collapse: collapse; }
+.time-records :is(td, th) { text-align: right; padding: 14px 24px; border-top: 1px solid var(--line); }
+.time-records th:first-child { text-align: left; }
+.time-records thead { background: #f7f9fd; font-size: 13px; color: var(--muted); }
+.time-person { text-align: start; padding: 0; color: var(--accent); max-width: 100%; overflow-wrap: anywhere; }
+.time-person span { display: block; font-weight: 400; color: var(--muted); margin-top: 4px; font-size: 13px; }
+.time-person:hover strong, .time-individual button:hover { text-decoration: underline; }
+.time-live { margin-left: 10px; font-size: 12px; background: #dcf7ee; color: #065940; }
+.time-records ul { margin: 0; padding: 0; list-style: none; }
+.time-records li {
+  border-top: 1px solid var(--line); padding: 16px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.time-shift { display: flex; gap: 4px 26px; flex: 1; flex-wrap: wrap; }
+.time-shift strong { min-width: 60px; }
+.time-edited { color: #80460d; font-size: 12px; background: #fff4df; border-radius: 6px; padding: 4px 8px; }
+.time-footnote, .time-empty { margin: 0; border-top: 1px solid var(--line); padding: 14px 24px; font-size: 13px; }
+.time-empty { text-align: center; padding-block: 32px; font-size: 14px; }
+
+@media (max-width: 760px) {
+  .time-clock .page-header { margin-bottom: 16px; }
+  .time-clock button { min-height: 44px; }
+  .time-tabs, .time-date { width: 100%; justify-content: space-between; gap: 0; }
+  .time-tabs button { flex: 1; }
+  .punch-panel { grid-template-columns: 1fr; margin-bottom: 20px; }
+  .punch-time { padding: 18px; display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .punch-time strong { grid-column: 1/-1; grid-row: 2; font-size: 34px; margin-top: 8px; }
+  .punch-time .clock-status { justify-self: start; }
+  .punch-worksite { padding: 16px; }
+  .punch-actions button { font-size: 14px; padding: 10px 6px; }
+  .time-date button { padding-inline: 5px; }
+  .time-date label { padding-inline: 0; }
+  .hours-summary { padding-block: 14px; margin: 12px 0 16px; text-align: center; }
+  .hours-summary div { padding: 0 3px; }
+  .hours-summary dt { display: block; font-size: 13px; }
+  .hours-summary dt span { display: block; font-size: 11px; line-height: 1.45; min-height: 2.9em; }
+  .hours-summary dd { font-size: clamp(15px, 4.3vw, 22px); }
+  .time-records :is(li, h2), .time-footnote { padding: 14px; gap: 10px; }
+  .time-shift { flex-direction: column; min-width: 55%; }
+  .time-records li .btn-secondary { width: 100%; justify-content: center; }
+  .time-records table, .time-records tbody { display: block; }
+  .time-records thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .time-records tr { display: grid; grid-template-columns: repeat(3, 1fr); padding: 14px; border-top: 1px solid var(--line); }
+  .time-records th { grid-column: 1/-1; min-width: 0; padding: 0; border: 0; }
+  .time-records td { text-align: left; border: 0; padding: 8px 0 0; font-weight: 600; }
+  .time-records td::before { content: attr(data-label); display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+}

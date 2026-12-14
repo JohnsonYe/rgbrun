@@ -25,14 +25,14 @@ describeLocal('Sales API', () => {
   setupDynamo();
   beforeEach(() => { auth.mockResolvedValue(actor); });
 
-  it.each(['GET /sales', 'POST /sales', 'PUT /sales', 'GET /party', 'POST /party', 'PUT /party',
+  it.each(['GET /time', 'POST /time', 'PUT /time', 'GET /sales', 'POST /sales', 'PUT /sales', 'GET /party', 'POST /party', 'PUT /party',
     'GET /inventory', 'POST /inventory', 'PUT /inventory', 'DELETE /inventory',
     'GET /users', 'POST /users', 'POST /invite', 'GET /audit'])('blocks pending staff on %s', async route => {
     auth.mockResolvedValue({ ...actor, mustChangePassword: true });
     expect((await request(route)).status).toBe(403);
   });
 
-  it.each(['POST /inventory', 'PUT /inventory', 'DELETE /inventory', 'GET /users', 'POST /users', 'POST /invite', 'GET /audit'])(
+  it.each(['PUT /time', 'POST /inventory', 'PUT /inventory', 'DELETE /inventory', 'GET /users', 'POST /users', 'POST /invite', 'GET /audit'])(
     'requires an admin for %s', async route => { expect((await request(route)).status).toBe(403); });
 
   it('records an employee checkout and denies stale inventory changes', async () => {

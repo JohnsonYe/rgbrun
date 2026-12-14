@@ -9,7 +9,7 @@ test('one authenticated entry point serves both old and new routes with managed 
     TableName: 'SalesTable', TimeToLiveSpecification: { AttributeName: 'expiresAt', Enabled: true },
   });
   template.resourceCountIs('AWS::SecretsManager::Secret', 1);
-  for (const PathPart of ['sales', 'party', 'login', 'password', 'logout', 'me', 'users', 'invite', 'accept', 'inventory', 'audit']) {
+  for (const PathPart of ['sales', 'party', 'login', 'password', 'logout', 'me', 'users', 'invite', 'accept', 'inventory', 'audit', 'time']) {
     template.hasResourceProperties('AWS::ApiGateway::Resource', { PathPart });
   }
 });

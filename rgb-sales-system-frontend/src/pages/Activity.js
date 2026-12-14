@@ -3,6 +3,7 @@ import { api } from "../api";
 import "./Management.css";
 
 const labels = {
+  "time.view": "Viewed hours", "time.in": "Clocked in", "time.out": "Clocked out", "time.edit": "Corrected shift",
   login: "Signed in", logout: "Signed out", "password.change": "Set password",
   "user.create": "Created employee", "user.reset": "Reset password", "user.role": "Changed role",
   "user.invite": "Invited staff", "invite.accept": "Accepted invitation", "invite.failed": "Delivery failed",
@@ -17,6 +18,10 @@ const timestamp = new Intl.DateTimeFormat("en-US", {
 const price = cents => "$" + (cents / 100).toFixed(2);
 
 function Details({ event: { target, details, actor } }) {
+  if (details?.before && details.after) {
+    const times = ({ start, end }) => timestamp.format(start) + " – " + (end ? timestamp.format(end) : "Open");
+    return <>{target}<div>{times(details.before)} → {times(details.after)}</div>{details.reason}</>;
+  }
   if (details?.items) return details.items.map(line => (
     <div key={line.id || line.name}>
       {line.quantity} × {line.name} at {price(line.unitPriceCents)}

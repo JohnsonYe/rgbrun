@@ -1,6 +1,9 @@
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import { authenticate, changePassword, listUsers, login, logout, manageUser, publicUser } from './auth';
+import { clockIn, clockOut, editShift } from './shifts';
+import { locationFix, punchEvidence, site } from './location';
+import { timeReport } from './timeReport';
 import { invite, acceptInvite } from './invites';
 import { createSnackSale, listInventory, manageInventory } from './inventory';
 import { createRecord, readRecords, updateRecord } from './records';
@@ -30,6 +33,17 @@ async function route(event: APIGatewayProxyEvent) {
   if (path === 'GET /me') return { user: publicUser(actor) };
   if (actor.mustChangePassword) throw new HttpError(403, 'Set your password first.');
 
+  if (path === 'GET /time') {
+    const report = await timeReport(actor, query);
+    return auditedRead(email, 'time', { ...report, site }, query?.scope === 'team' ? 'Team' : email);
+  }
+  if (path === 'POST /time') {
+    const evidence = punchEvidence(event);
+    if (body.action === 'in') await clockIn(actor, { ...evidence, location: locationFix(body.location) });
+    else if (body.action === 'out') await clockOut(actor, body.id, evidence);
+    else throw new HttpError(400, 'Choose clock in or clock out.');
+    return { saved: true };
+  }
   if (resource === '/sales' || resource === '/party') {
     const kind = resource === '/sales' ? 'sales' : 'party';
     if (method === 'POST') {
@@ -44,6 +58,10 @@ async function route(event: APIGatewayProxyEvent) {
   }
   if (path === 'GET /inventory') return auditedRead(email, 'inventory', await listInventory());
   if (actor.role !== 'admin') throw new HttpError(403, 'Admin access required.');
+  if (path === 'PUT /time') {
+    await editShift(actor, body);
+    return { saved: true };
+  }
   if (path === 'POST /invite') return invite(actor, body);
   if (path === 'GET /users') return auditedRead(email, 'users', await listUsers());
   if (path === 'POST /users') return manageUser(actor, body);

@@ -33,6 +33,10 @@ export class RgbSalesSystemBackendStack extends cdk.Stack {
       type: 'String', description: 'HTTPS address of the staff app, including its base path.',
       allowedPattern: 'https://[^?# ]+',
     });
+    const payPeriodAnchor = new cdk.CfnParameter(this, 'PayPeriodAnchor', {
+      type: 'String', default: '2026-12-09', allowedPattern: '[0-9]{4}-[0-9]{2}-[0-9]{2}',
+      description: 'First day of any two-week pay period in Pacific time.',
+    });
     const handler = new NodejsFunction(this, 'SalesHandler', {
       entry: 'lambda/api.ts',
       runtime: Runtime.NODEJS_22_X,
@@ -41,6 +45,7 @@ export class RgbSalesSystemBackendStack extends cdk.Stack {
       timeout: cdk.Duration.seconds(20),
       environment: {
         TABLE_NAME: sales.tableName,
+        PAY_PERIOD_ANCHOR: payPeriodAnchor.valueAsString,
         INVITE_FROM: inviteFrom.valueAsString,
         APP_URL: appUrl.valueAsString,
         ROOT_SECRET_ARN: root.secretArn,
@@ -64,6 +69,7 @@ export class RgbSalesSystemBackendStack extends cdk.Stack {
     // API Gateway controls the verb and resource. Every request goes through the same role gate.
     const integration = new LambdaIntegration(handler);
     const routes = {
+      time: ['GET', 'POST', 'PUT'],
       sales: ['GET', 'POST', 'PUT'], party: ['GET', 'POST', 'PUT'],
       login: ['POST'], password: ['POST'], logout: ['POST'], me: ['GET'],
       invite: ['POST'], accept: ['POST'], users: ['GET', 'POST'], audit: ['GET'], inventory: ['GET', 'POST', 'PUT', 'DELETE'],

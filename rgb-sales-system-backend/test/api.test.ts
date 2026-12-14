@@ -6,7 +6,7 @@ const request = (path: string, body: string | null = null) => {
   return handler({ httpMethod, resource, headers: {}, body } as APIGatewayProxyEvent);
 };
 
-it.each(['GET /sales', 'POST /sales', 'PUT /sales', 'GET /party', 'POST /party', 'PUT /party',
+it.each(['GET /time', 'POST /time', 'PUT /time', 'GET /sales', 'POST /sales', 'PUT /sales', 'GET /party', 'POST /party', 'PUT /party',
   'GET /inventory', 'POST /inventory', 'PUT /inventory', 'DELETE /inventory',
   'GET /users', 'POST /users', 'GET /audit', 'POST /invite', 'GET /me', 'POST /password', 'POST /logout'])(
   'requires a session for %s', async route => {
