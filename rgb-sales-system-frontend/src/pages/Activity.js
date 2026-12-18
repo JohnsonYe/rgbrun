@@ -4,6 +4,9 @@ import "./Management.css";
 
 const labels = {
   "schedule.view": "Viewed schedule", "schedule.create": "Created shifts", "schedule.edit": "Edited shift",
+  "schedule.email.failed": "Schedule email failed",
+  "schedule.request": "Requested a shift change", "schedule.accept": "Accepted a shift change",
+  "schedule.decline": "Declined a shift change", "schedule.cancel": "Withdrew a shift request",
   "schedule.claim": "Claimed shift", "schedule.delete": "Removed shift",
   "time.view": "Viewed hours", "time.in": "Clocked in", "time.out": "Clocked out", "time.edit": "Corrected shift",
   login: "Signed in", logout: "Signed out", "password.change": "Set password",
@@ -14,14 +17,25 @@ const labels = {
   "sales.create": "Recorded sale", "sales.update": "Edited sale", "sales.view": "Viewed sales",
   "party.create": "Booked party", "party.update": "Edited booking", "party.view": "Viewed bookings",
 };
+const mailTypes = {
+  assigned:"Assignment", open:"Open shifts", claimed:"Claim confirmation", removed:"Removal",
+  updated:"Time change", requested:"Shift request", accepted:"Acceptance", declined:"Decline", cancelled:"Withdrawal",
+};
 const timestamp = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "medium",
 });
 const price = cents => "$" + (cents / 100).toFixed(2);
 
 function Details({ event: { target, details, actor } }) {
+  if (details?.kind && mailTypes[details.kind]) return <>{target} · {mailTypes[details.kind]}</>;
+  const summary = slot => (slot.email || "Open shift") + " · " + timestamp.format(slot.start) + " – " + timestamp.format(slot.end);
+  if (details?.offered) return <>
+    <div>{target}</div>
+    <div>Offered · {summary(details.offered)}</div>
+    {details.other && <div>In return · {summary(details.other)}</div>}
+    {details.after?.map(slot => <div key={slot.id}>Assigned · {summary(slot)}</div>)}
+  </>;
   if (Array.isArray(details?.after)) {
-    const summary = slot => (slot.email || "Open shift") + " · " + timestamp.format(slot.start) + " – " + timestamp.format(slot.end);
     return <>
       {details.before && <div>Previous · {summary(details.before)}</div>}
       {details.after.map(slot => <div key={slot.id}>{summary(slot)}</div>)}

@@ -1,15 +1,11 @@
 import { Actor, canManageStaffing } from './auth';
 import { addDays } from './scheduleDates';
-import { Slot, slotsBetween } from './scheduleStore';
+import { Slot, slotsBetween } from './scheduleSlots';
+import { coworkerId, displayName, Person, roster } from './scheduleNotices';
+import { requestList } from './scheduleRequests';
 import { shiftsFor } from './shifts';
-import { HttpError, queryAll } from './store';
+import { HttpError } from './store';
 import { calendarDate, midnight, pacificDate } from './timeReport';
-
-type Person = Pick<Actor, 'name' | 'email' | 'role'>;
-
-function displayName(person: Person) {
-  return person.name || person.email.split('@')[0];
-}
 
 async function attendance(person: Person, actor: Actor, slots: Slot[], first: string, last: string) {
   const { email } = person;
@@ -42,15 +38,20 @@ export async function scheduleReport(actor: Actor, first: string | undefined) {
   }
   const last = addDays(first, 6);
   const previous = first === '1970-01-01' ? first : addDays(first, -1);
-  const [slots, users] = await Promise.all([slotsBetween(previous, addDays(last, 1)), queryAll('USER')]);
+  const [slots, staff] = await Promise.all([slotsBetween(previous, addDays(last, 1)), roster()]);
   const manage = canManageStaffing(actor.role);
-  const staff: Person[] = users.map(({ email, name, role }) => ({ email, name, role }));
+  const peers = manage ? [] : staff.filter(p => p.role === 'employee' && p.email !== actor.email);
+  const peerIds = new Map(peers.map(person => [person.email, coworkerId(person)]));
   const names = new Map(staff.map(person => [person.email, displayName(person)]));
   const people = manage ? staff : [actor];
   const periods = await Promise.all(people.map(person => attendance(person, actor, slots, first, last)));
   return {
-    first, now: Date.now(), staff: manage ? staff : undefined, actual: periods.flat(),
-    slots: slots.filter(slot => slot.date >= first && slot.date <= last).map(({ email, ...slot }) => ({
+    first, now: Date.now(), actual: periods.flat(),
+    staff: manage ? staff.map(({email, name, role}) => ({email, name, role})) : undefined,
+    coworkers: peers.map(p => ({id:peerIds.get(p.email), name:displayName(p)})),
+    requests: await requestList(actor, staff),
+    slots: slots.filter(slot => slot.date >= first && slot.date <= last).map(({ email, postedBy, ...slot }) => ({
+      coworkerId: email ? peerIds.get(email) : undefined,
       ...slot, name: email ? names.get(email) || 'Staff member' : 'Open shift',
       mine: email === actor.email, open: email === null, email: manage ? email : undefined,
     })),

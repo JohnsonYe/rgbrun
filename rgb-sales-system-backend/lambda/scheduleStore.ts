@@ -1,96 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { GetCommand, QueryCommand, QueryCommandInput } from '@aws-sdk/lib-dynamodb';
-import { accountKey, Actor, Body, canManageStaffing, emailOf, requireVersion, transact } from './auth';
-import { addDays, slotTimes } from './scheduleDates';
-import { auditWrite, db, HttpError, table } from './store';
+import { accountKey, Actor, Body, canManageStaffing, requireVersion, transact } from './auth';
+import { originalPoster, scheduleNotices } from './scheduleNotices';
+import { changeRequest } from './scheduleRequests';
+import { checkOverlap, conflict, currentSlot, key, plannedSlots, revisionGuard, Slot } from './scheduleSlots';
+import { auditWrite, HttpError, table } from './store';
 
-export type Slot = {
-  id: string;
-  version: string;
-  date: string;
-  start: number;
-  end: number;
-  email: string | null;
-};
-
-const key = (id: string) => ({ PK: 'SCHEDULE', SK: id });
-const conflict = () => new HttpError(409, 'The schedule or staff list changed. Refresh and try again.');
-
-export async function slotsBetween(first: string, last: string): Promise<Slot[]> {
-  const slots: Slot[] = [];
-  let cursor: QueryCommandInput['ExclusiveStartKey'];
-  do {
-    const page = await db.send(new QueryCommand({
-      TableName: table, ConsistentRead: true, ExclusiveStartKey: cursor,
-      KeyConditionExpression: 'PK = :pk AND SK BETWEEN :first AND :last',
-      ExpressionAttributeValues: { ':pk': 'SCHEDULE', ':first': first + '#', ':last': last + '#~' },
-    }));
-    slots.push(...(page.Items ?? []).map(item => item.slot as Slot));
-    cursor = page.LastEvaluatedKey;
-  } while (cursor);
-  return slots.sort((a, b) => a.start - b.start);
-}
-
-async function currentSlot({ id, version }: Body): Promise<Slot> {
-  if (typeof id !== 'string' || !/^\d{4}-\d{2}-\d{2}#[\da-f-]{36}$/.test(id) || typeof version !== 'string') {
-    throw new HttpError(400, 'Choose a shift to update.');
-  }
-  const { Item } = await db.send(new GetCommand({ TableName: table, Key: key(id), ConsistentRead: true }));
-  if (!Item || Item.slot.version !== version) throw conflict();
-  return Item.slot;
-}
-
-function plannedSlots(body: Body, previous?: Slot): Slot[] {
-  const { dates, start, end } = body;
-  if (!Array.isArray(dates) || !dates.length || dates.length > 31 || new Set(dates).size !== dates.length) {
-    throw new HttpError(400, 'Choose between 1 and 31 distinct dates.');
-  }
-  if (previous && dates.length !== 1) throw new HttpError(400, 'Edit one shift at a time.');
-  const email = body.email === null ? null : emailOf(body.email);
-  return dates.map(date => {
-    const times = slotTimes(date, start, end);
-    const id = previous?.date === times.date ? previous.id : times.date + '#' + randomUUID();
-    return { ...times, id, email, version: randomUUID() };
-  });
-}
-
-async function checkOverlap(updates: Slot[], previous?: Slot) {
-  // An overnight slot can intersect one that starts on either adjacent date.
-  const ranges: { first: string; last: string }[] = [];
-  for (const date of updates.map(slot => slot.date).sort()) {
-    const first = addDays(date, -1);
-    const last = addDays(date, 1);
-    const previousRange = ranges[ranges.length - 1];
-    if (previousRange && first <= previousRange.last) {
-      ranges[ranges.length - 1] = { first: previousRange.first, last };
-    } else {
-      ranges.push({ first, last });
-    }
-  }
-  const existing = (await Promise.all(ranges.map(range => slotsBetween(range.first, range.last)))).flat();
-  for (const slot of updates) {
-    if (existing.some(other => other.id !== previous?.id && other.email === slot.email &&
-        other.start < slot.end && slot.start < other.end)) {
-      throw new HttpError(409, 'This person already has a shift during those hours.');
-    }
-  }
-}
-
-async function revisionGuard() {
-  // Check one revision for the entire transaction, including writes to different
-  // slots which could otherwise double-book a person after the overlap check.
-  const Key = key('STATE');
-  const { Item } = await db.send(new GetCommand({ TableName: table, Key, ConsistentRead: true }));
-  const guard = Item ? {
-    ConditionExpression: '#version = :version',
-    ExpressionAttributeNames: { '#version': 'version' },
-    ExpressionAttributeValues: { ':version': Item.version },
-  } : { ConditionExpression: 'attribute_not_exists(PK)' };
-  return { Put: { TableName: table, Item: { ...Key, version: randomUUID() }, ...guard } };
-}
+export { Slot, slotsBetween } from './scheduleSlots';
 
 async function writeSchedule(actor: Actor, action: string, guard: Awaited<ReturnType<typeof revisionGuard>>,
-  updates: Slot[], previous?: Slot) {
+  updates: Slot[], previous?: Slot, notifyOpen?: boolean) {
   const email = updates[0]?.email;
   if (email) await checkOverlap(updates, previous);
   const checkAssignee = email && email !== actor.email ? [{ ConditionCheck: {
@@ -98,16 +16,19 @@ async function writeSchedule(actor: Actor, action: string, guard: Awaited<Return
   } }] : [];
   const removeOld = previous && previous.id !== updates[0]?.id
     ? [{ Delete: { TableName: table, Key: key(previous.id) } }] : [];
+  const mail = await scheduleNotices(actor, action, updates, previous, notifyOpen);
   if (action === 'claim' && updates[0].start <= Date.now()) {
     throw new HttpError(409, 'This shift has already started.');
   }
+  const writes = [
+    requireVersion(actor), guard, ...checkAssignee, ...removeOld, ...mail,
+    ...updates.map(slot => ({ Put: { TableName: table, Item: { ...key(slot.id), slot } } })),
+    auditWrite(actor.email, 'schedule.' + action, email ?? previous?.email ?? 'Open shift',
+      { before: previous, after: updates }),
+  ];
+  if (writes.length > 100) throw new HttpError(400, 'Too many notifications for one update. Choose fewer dates or disable open shift emails.');
   try {
-    await transact([
-      requireVersion(actor), guard, ...checkAssignee, ...removeOld,
-      ...updates.map(slot => ({ Put: { TableName: table, Item: { ...key(slot.id), slot } } })),
-      auditWrite(actor.email, 'schedule.' + action, email ?? previous?.email ?? 'Open shift',
-        { before: previous, after: updates }),
-    ]);
+    await transact(writes);
   } catch (error) {
     if (error instanceof HttpError && error.status === 409) throw conflict();
     throw error;
@@ -116,19 +37,32 @@ async function writeSchedule(actor: Actor, action: string, guard: Awaited<Return
 }
 
 export async function changeSchedule(actor: Actor, body: Body) {
-  const { action } = body;
-  if (actor.mustChangePassword || (action !== 'claim' && !canManageStaffing(actor.role))) {
+  const { action, notifyOpen } = body;
+  if (actor.mustChangePassword) throw new HttpError(403, 'Set your password first.');
+  if (action === 'request' || action === 'accept' || action === 'decline' || action === 'cancel') {
+    return changeRequest(actor, action, body);
+  }
+  if (action !== 'claim' && !canManageStaffing(actor.role)) {
     throw new HttpError(403, 'Schedule editing requires manager or admin access.');
   }
+  if (notifyOpen !== undefined && typeof notifyOpen !== 'boolean') throw new HttpError(400, 'Choose whether to email employees.');
   const guard = await revisionGuard();
-  if (action === 'create') return writeSchedule(actor, action, guard, plannedSlots(body));
-  if (action !== 'claim' && action !== 'edit' && action !== 'delete') {
+  if (action !== 'create' && action !== 'claim' && action !== 'edit' && action !== 'delete') {
     throw new HttpError(400, 'Choose a schedule action.');
   }
-  const previous = await currentSlot(body);
+  const previous = action === 'create' ? undefined : await currentSlot(body);
   if (action === 'delete') return writeSchedule(actor, action, guard, [], previous);
-  if (action === 'edit') return writeSchedule(actor, action, guard, plannedSlots(body, previous), previous);
-  if (previous.email !== null) throw new HttpError(409, 'This shift has already been taken.');
-  const claimed = { ...previous, email: actor.email, version: randomUUID() };
-  return writeSchedule(actor, action, guard, [claimed], previous);
+  if (action === 'claim') {
+    if (previous?.email !== null) throw new HttpError(409, 'This shift has already been taken.');
+    const claimed = { ...previous, email: actor.email, version: randomUUID() };
+    return writeSchedule(actor, action, guard, [claimed], previous);
+  }
+  const slots = plannedSlots(body, previous);
+  // Saving unchanged hours must not invalidate pending requests for that shift.
+  if (previous && slots[0].email === previous.email && slots[0].start === previous.start && slots[0].end === previous.end) {
+    return writeSchedule(actor, action, guard, [previous], previous, notifyOpen);
+  }
+  const postedBy = previous?.email === null && !slots[0].email ? await originalPoster(previous) : actor.email;
+  const updates = slots.map(slot => slot.email ? slot : { ...slot, postedBy: postedBy ?? actor.email });
+  return writeSchedule(actor, action, guard, updates, previous, notifyOpen);
 }

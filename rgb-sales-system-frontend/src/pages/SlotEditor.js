@@ -51,7 +51,7 @@ function DatePicker({ initialDate, exclude, dates, setDates }) {
   );
 }
 
-function ShiftFields({ staff, draft, update }) {
+function ShiftFields({ staff, draft, update, previous }) {
   const { start, end, email } = draft;
   return (
     <>
@@ -71,12 +71,22 @@ function ShiftFields({ staff, draft, update }) {
           </option>)}
         </select>
       </label>
-      {!email && <p className="slot-hint">Anyone on the team can claim this shift.</p>}
+      {!email && <label className="notify-open">
+        <input type="checkbox" checked={draft.notifyOpen} onChange={e => update({notifyOpen:e.target.checked})}/>
+        Email all employees
+      </label>}
+      <p className="slot-hint" aria-live="polite">
+        {!email && "Only upcoming shifts are announced. The person who posted the shift gets an email when it’s claimed."}
+        {!email && previous && " The previous assignee will be emailed."}
+        {email && (!previous ? "The assignee will receive the shift details by email."
+          : previous !== email ? "The previous and new assignees will both receive an email."
+          : "The assignee will be emailed if the date or hours change.")}
+      </p>
     </>
   );
 }
 
-function ShiftForm({ mode, originalDate, staff, fields, update, busy, changeMode, cancel, submit }) {
+function ShiftForm({ mode, originalDate, previous, staff, fields, update, busy, changeMode, cancel, submit }) {
   const [multiple, setMultiple] = useState(false);
   const { start, end, dates } = fields;
   return (
@@ -91,7 +101,7 @@ function ShiftForm({ mode, originalDate, staff, fields, update, busy, changeMode
             {mode === "create" && <button type="button" className="btn-secondary" disabled={!validDate(dates[0])}
               onClick={() => setMultiple(true)}>Add dates</button>}
           </div>}
-        <ShiftFields staff={staff} draft={fields} update={update} />
+        <ShiftFields staff={staff} previous={previous} draft={fields} update={update} />
         <div className="slot-actions">
           {mode === "edit" && <>
             <button type="button" className="slot-delete" onClick={() => changeMode("delete")}>Delete shift</button>
@@ -112,6 +122,7 @@ export default function SlotEditor({ slot, date, staff, onClose, onSave }) {
   const [mode, setMode] = useState(slot ? "edit" : "create");
   const [draft, setDraft] = useState(() => ({
     email: slot?.email || "",
+    notifyOpen: !slot || Boolean(slot.email),
     start: slot ? clockValue(slot.start) : "09:00",
     end: slot ? clockValue(slot.end) : "17:00",
     dates: [slot?.date || date],
@@ -131,7 +142,7 @@ export default function SlotEditor({ slot, date, staff, onClose, onSave }) {
   function changeMode(next) {
     setMode(next);
     setError("");
-    setCopy(next === "copy" ? { ...draft, dates: [] } : null);
+    setCopy(next === "copy" ? { ...draft, dates: [], notifyOpen:true } : null);
   }
 
   async function save(body) {
@@ -149,7 +160,7 @@ export default function SlotEditor({ slot, date, staff, onClose, onSave }) {
   function submit(event) {
     event.preventDefault();
     if (!dates.length || !dates.every(validDate) || !start || !end || start === end) return;
-    const changes = { dates, start, end, email: email || null };
+    const changes = { dates, start, end, email: email || null, ...(!email && {notifyOpen:fields.notifyOpen}) };
     save(mode === "edit" ? { action: "edit", ...identity, ...changes } : { action: "create", ...changes });
   }
 
@@ -158,13 +169,14 @@ export default function SlotEditor({ slot, date, staff, onClose, onSave }) {
       {mode === "delete" ? <>
         <p>Remove the {timeRange(slot)} Pacific shift on {formatDate(slot.date, fullDate)}
           {slot.email ? " for " + slot.email : ""}?</p>
+        {slot.email && <p className="slot-hint">The assignee will be notified by email.</p>}
         <div className="slot-actions">
           <button type="button" className="btn-secondary" disabled={busy} onClick={() => changeMode("edit")}>Cancel</button>
           <button type="button" className="btn-primary slot-confirm" disabled={busy}
             onClick={() => save({ action: "delete", ...identity })}>Confirm delete</button>
         </div>
       </> : (
-        <ShiftForm mode={mode} originalDate={slot?.date} staff={staff}
+        <ShiftForm mode={mode} originalDate={slot?.date} staff={staff} previous={mode === "edit" ? slot.email : null}
           fields={fields} update={update} busy={busy} changeMode={changeMode}
           cancel={mode === "copy" ? () => changeMode("edit") : onClose} submit={submit} />
       )}

@@ -1,6 +1,8 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
+import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
 import { Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { LambdaIntegration, RestApi } from 'aws-cdk-lib/aws-apigateway';
@@ -52,11 +54,35 @@ export class RgbSalesSystemBackendStack extends cdk.Stack {
         EMPLOYEE_INITIAL_PASSWORD: initialPassword.valueAsString,
       },
     });
-    handler.addToRolePolicy(new PolicyStatement({
+    const delivery = new NodejsFunction(this, 'ScheduleDelivery', {
+      entry: 'lambda/scheduleDelivery.ts',
+      runtime: Runtime.NODEJS_22_X,
+      bundling: { bundleAwsSDK: true, minify: true },
+      timeout: cdk.Duration.seconds(50),
+      memorySize: 256,
+      environment: { TABLE_NAME: sales.tableName, INVITE_FROM: inviteFrom.valueAsString, APP_URL: appUrl.valueAsString },
+    });
+    delivery.addToRolePolicy(new PolicyStatement({
+      actions: ['dynamodb:Query', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem'],
+      resources: [sales.tableArn],
+      conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['SCHEDULE_MAIL'] } },
+    }));
+    delivery.addToRolePolicy(new PolicyStatement({
+      actions: ['dynamodb:PutItem'],
+      resources: [sales.tableArn],
+      conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['AUDIT'] } },
+    }));
+    new Rule(this, 'DeliverScheduleNotices', {
+      schedule: Schedule.rate(cdk.Duration.minutes(1)),
+      targets: [new LambdaFunction(delivery)],
+    });
+    const sendEmail = new PolicyStatement({
       actions: ['ses:SendEmail'],
       resources: [this.formatArn({ service: 'ses', resource: 'identity', resourceName: '*' })],
       conditions: { StringEquals: { 'ses:FromAddress': inviteFrom.valueAsString } },
-    }));
+    });
+    handler.addToRolePolicy(sendEmail);
+    delivery.addToRolePolicy(sendEmail);
     root.grantRead(handler);
     sales.grantReadWriteData(handler);
     new cdk.CfnOutput(this, 'RootBootstrapSecretArn', { value: root.secretArn });
