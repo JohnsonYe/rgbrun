@@ -33,7 +33,7 @@ test("creates an open overnight shift on selected dates across two months", () =
   expect(button("December 15, 2026")).toHaveAttribute("aria-pressed", "true");
   click("Create shift");
   expect(onSave).toHaveBeenCalledWith({
-    action: "create", dates: [slot.date, "2026-12-15", "2027-01-04"], start: "22:00", end: "02:30", email: null,
+    action: "create", dates: [slot.date, "2026-12-15", "2027-01-04"], start: "22:00", end: "02:30", email: null, notifyOpen:true,
   });
 });
 
@@ -60,7 +60,7 @@ test("opens an assigned slot, moves the date, and keeps changes when saving fail
   expect(screen.getByLabelText("Date")).toHaveValue("2026-12-20");
   expect(onSave).toHaveBeenCalledWith({
     action: "edit", id: slot.id, version: slot.version, dates: ["2026-12-20"],
-    start: "09:30", end: "18:00", email: null,
+    start: "09:30", end: "18:00", email: null, notifyOpen:true,
   });
 });
 
@@ -122,4 +122,27 @@ test("caps a batch at 31 dates and allows clearing the selection", () => {
   click("Clear dates");
   expect(button("January 1, 2027")).toBeEnabled();
   expect(button("Create shift")).toBeDisabled();
+});
+
+test("open shifts notify by default but the manager can opt out", () => {
+  const {onSave} = show();
+  const checkbox = screen.getByRole("checkbox",{name:"Email all employees"});
+  expect(checkbox).toBeChecked();
+  fireEvent.click(checkbox);
+  click("Create shift");
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({email:null,notifyOpen:false}));
+});
+
+test("assigning to a different employee explains both emails", () => {
+  show({...slot,email:"other@example.com"});
+  change("Assign to", slot.email);
+  expect(screen.getByText(/previous and new assignees/i)).toBeVisible();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("editing an existing open shift does not reannounce it by default", () => {
+  show({...slot,email:null});
+  expect(screen.getByRole("checkbox",{name:"Email all employees"})).not.toBeChecked();
+  click("Copy shift");
+  expect(screen.getByRole("checkbox",{name:"Email all employees"})).toBeChecked();
 });

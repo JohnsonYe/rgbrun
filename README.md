@@ -14,12 +14,30 @@ Staff sign in with a case-insensitive email and a case-sensitive password. An ac
 
 ## Schedule
 
-The calendar runs Wednesday through Tuesday in Pacific time. Everyone can see staff names, filter to **My shifts** or **Open shifts**, and view their own punch times. Employees can select a future open shift and choose **I’ll work this shift**. The first successful claim assigns it. Only managers and admins can change or remove an assignment.
+The calendar runs Wednesday through Tuesday in Pacific time. Everyone can see staff names, filter to **My shifts** or **Open shifts**, and view their own punch times. Employees can select a future open shift and choose **I’ll work this shift**. The first successful claim assigns it. Managers and admins can change or remove assignments. Employees can transfer work by mutual agreement using a shift request.
 
 - Use **New shift** or **+ Add** on a day. Choose a person or leave the shift open. An earlier end time means the next day. The calendar rejects missing or ambiguous daylight saving times.
 - Use **Add dates** during creation or **Copy shift** on an existing shift to choose up to 31 dates. Each copy can be changed independently. If an assignment overlaps another shift, the whole batch is rejected.
 - Each shift card shows **Actual** punch times. An amber **Late** label marks a first clock-in after the scheduled start. A red **Missing clock-out** label appears after the Pacific workday and scheduled end have both passed. A punch spanning midnight appears with the first overlapping shift near clock-in, including an early arrival. Unmatched punches appear on read-only **Unscheduled** cards on their start date. Clock-in rules and payroll totals use the time clock. Managers and admins see punch times and warnings for the team. Only admins can inspect device evidence and correct punches.
 - Schedule changes and claims are recorded in **Activity**. Refresh after a concurrent change.
+
+### Schedule emails
+
+- Assign a shift to email the assignee. Creating or copying multiple dates sends one email per person with all the dates and hours in Pacific time. Changing hours sends the previous and new times. Reassigning notifies both people. Removing a shift notifies its previous assignee.
+- Leave **Assign to** set to **Open shift** to announce upcoming openings to every employee account. **Email all employees** is on by default for new, copied and reopened shifts. Clear it to post quietly. Editing an existing opening leaves it off unless you choose to send another announcement. Managers and admins do not receive the employee broadcast.
+- A successful claim emails the person who posted the opening. For older slots the app looks up the poster in Activity. An email link opens the schedule after sign-in. The schedule always has the latest availability.
+
+### Coverage and trades
+
+Employees select **Request a change** on their own upcoming shift. Choose **Find coverage** to hand off one shift, or **Trade shifts** and pick a shift belonging to the selected coworker. **Week of** can select a different week. The requester stays responsible until the coworker accepts. Only one outgoing request can be pending per offered shift.
+
+**Requests** lists incoming and outgoing requests across all weeks. Only the selected employee can accept or decline. Only the sender can cancel. The other person receives an email at each step. Acceptance updates the schedule immediately. Starting, editing, removing or reassigning either shift makes a pending request unavailable. Overlapping assignments are checked again at acceptance. Simultaneous changes may require a refresh. Staff see coworker names without private contact details or punches.
+
+### Delivery and recovery
+
+The schedule change, Activity entry and queued notifications commit together in DynamoDB. A failed claim or stale request cannot produce an email. The 100-write transaction limit includes one write per email. If a large batch exceeds the limit, the entire update is rejected and can be split into smaller batches.
+
+Deploy the backend first. CDK adds a scheduled Lambda that reads the mail queue every minute, processes up to 20 entries and uses the existing Amazon SES sender and app URL. Verify the SES sending limits and recipient restrictions before enabling live use. Each email has one recipient. A failed send is retried up to five attempts total. Check **Activity** for **Schedule email failed** to identify the recipient and notification type. Follow up directly if needed. A process failure after SES accepts a message but before queue cleanup can cause a repeated email. It cannot repeat a shift claim or transfer.
 
 ## Time clock
 

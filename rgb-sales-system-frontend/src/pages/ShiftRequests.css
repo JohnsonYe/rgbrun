@@ -1,0 +1,57 @@
+.shift-card .request-link {
+  grid-column: 1 / -1;
+  color: var(--accent);
+  font-weight: 650;
+  padding-top: 4px;
+}
+.request-entry {
+  padding-block: 16px;
+  border-top: 1px solid var(--line);
+}
+.request-entry:last-child { padding-bottom: 0; }
+.request-entry h2 { margin-bottom: 12px; font-size: 16px; }
+.request-shift {
+  display: grid;
+  gap: 3px;
+  background: #edf4ff;
+  color: #163f82;
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  font-variant-numeric: tabular-nums;
+}
+.request-dialog label + .request-shift { margin-top: 12px; }
+.request-shift + .request-shift { margin-top: 6px; background: #f2f5f9; color: var(--ink); }
+.request-dialog fieldset { min-width: 0; margin: 16px 0 0; padding: 0; border: 0; }
+.request-dialog legend, .request-dialog label { font-weight: 600; }
+.request-dialog fieldset > label { display: grid; gap: 5px; margin-top: 14px; grid-template-columns: minmax(0,1fr); }
+.request-dialog :is(select, input[type=date]) { min-height: 44px; }
+.request-options { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.request-options label, .slot-editor label.notify-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.request-options label {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  padding: 8px 12px;
+  flex: 1 1 140px;
+}
+.request-options label:has(:checked) { border-color: var(--accent); background: #edf4ff; color: #124697; }
+.slot-editor label.notify-open { margin-top: 8px; }
+dialog.modal .request-options input, dialog.modal .notify-open input {
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.request-hint { color: var(--muted); margin: 8px 0 12px; font-size: 13px; }
+.request-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+@media (max-width: 480px) {
+  dialog.modal.request-dialog { padding: 18px; }
+  .request-actions button { flex: 1 0 auto; }
+}

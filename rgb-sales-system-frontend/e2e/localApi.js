@@ -43,7 +43,8 @@ async function credentials({ context, baseURL }, use) {
     return route.fulfill({ status: result.statusCode, body: result.body, headers: result.headers });
   });
   try {
-    await use({ rootInitial, employeeInitial, messages });
+    const deliverScheduleMail = () => backend("./lambda/scheduleDelivery.js").handler();
+    await use({ rootInitial, employeeInitial, messages, deliverScheduleMail });
   } finally {
     await context.unrouteAll({ behavior: "wait" });
     secret.mock.restore();

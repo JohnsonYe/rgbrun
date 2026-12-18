@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, post } from "../api";
 import { canManageStaffing } from "../roles";
 import Dialog from "../components/Modal/Dialog";
+import { RequestForm, RequestList } from "./ShiftRequests";
 import SlotEditor from "./SlotEditor";
 import { addDays, formatDate, isoDay, timeRange, weekStart } from "./scheduleCalendar";
 import "./Schedule.css";
@@ -10,6 +11,14 @@ const shortDate = { month: "short", day: "numeric" };
 const fullDate = { weekday: "long", month: "long", day: "numeric" };
 const minDate = "1970-01-07";
 const maxDate = "9999-12-20";
+
+function emailView() {
+  const params = new URLSearchParams(window.location.search);
+  const date = params.get("date");
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= minDate && date <= maxDate &&
+    Number.isFinite(Date.parse(date)) && addDays(date,0) === date;
+  return { date:valid ? date : isoDay(Date.now()), open:params.get("open") === "1", requests:params.get("requests") === "1" };
+}
 
 function WeekTools({ date, first, change, refresh }) {
   const end = addDays(first, 6);
@@ -29,7 +38,8 @@ function WeekTools({ date, first, change, refresh }) {
   </div>;
 }
 
-function attendanceCards({ slots, actual }) {
+function attendanceCards({ slots, actual, requests = [] }) {
+  const pending = new Set(requests.filter(item => !item.incoming).map(item => item.shift.id));
   const bySlot = new Map();
   const extra = [];
   for (const punch of actual) {
@@ -40,13 +50,14 @@ function attendanceCards({ slots, actual }) {
       extra.push({ ...punch, id:"worked-" + punch.email + "-" + punch.start, unscheduled:true, punches:[punch] });
     }
   }
-  const planned = slots.map(slot => ({ ...slot, punches:bySlot.get(slot.id) || [] }));
+  const planned = slots.map(slot => ({ ...slot, pending:pending.has(slot.id), punches:bySlot.get(slot.id) || [] }));
   return [...planned, ...extra].sort((a, b) => a.start - b.start);
 }
 
 function ShiftCard({ slot, manage, select, now }) {
   const available = slot.open && slot.start > now;
   const editable = manage && !slot.unscheduled;
+  const canRequest = !manage && slot.mine && !slot.unscheduled && slot.start > now;
   const late = !slot.unscheduled && slot.punches[0]?.start > slot.start;
   const missing = slot.punches.some(punch => punch.missingAt <= now);
   const base = available ? "vacant" : slot.mine ? "own" : "";
@@ -56,6 +67,7 @@ function ShiftCard({ slot, manage, select, now }) {
     <strong>{slot.name}</strong>
     <span className="shift-plan">{slot.unscheduled ? "Unscheduled" : timeRange(slot)}</span>
     {slot.mine && <small>You</small>}
+    {canRequest && <span className="request-link">{slot.pending ? "Request pending" : "Request a change"}</span>}
     {slot.open && <small>{available ? (manage ? "Unassigned" : "Pick up shift") : "Closed"}</small>}
     {slot.punches.length > 0 && <span className="punch-list">
       <b>Actual</b>
@@ -68,8 +80,8 @@ function ShiftCard({ slot, manage, select, now }) {
       {missing && <b className="missing-flag">Missing clock-out</b>}
     </span>}
   </>;
-  return editable || available
-    ? <button className={style} onClick={() => select({ date:slot.date, slot })}>{body}</button>
+  return editable || available || canRequest
+    ? <button className={style} onClick={() => select(canRequest && slot.pending ? {requests:true} : { date:slot.date, slot })}>{body}</button>
     : <div className={style}>{body}</div>;
 }
 
@@ -105,9 +117,10 @@ function ClaimShift({ slot, onClose, onClaim }) {
 
 export default function Schedule({ user }) {
   const manage = canManageStaffing(user.role);
-  const [date, setDate] = useState(() => isoDay(Date.now()));
-  const [filter, setFilter] = useState("Team");
-  const [selection, select] = useState(null);
+  const [initial] = useState(emailView);
+  const [date, setDate] = useState(initial.date);
+  const [filter, setFilter] = useState(initial.open ? "Open shifts" : "Team");
+  const [selection, select] = useState(!manage && initial.requests ? {requests:true} : null);
   const [data, setData] = useState(null);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
@@ -146,13 +159,20 @@ export default function Schedule({ user }) {
     try {
       await post("/schedule", body);
       const count = body.dates?.length;
-      const labels = { edit:"Shift updated.", delete:"Shift removed.", claim:"Shift added to your schedule.",
+      const labels = {
+        request:"Request sent. Your shift stays yours until it’s accepted.",
+        accept:"Request accepted. Your schedule is updated.", decline:"Request declined.", cancel:"Request canceled.",
+        edit:"Shift updated.", delete:"Shift removed.", claim:"Shift added to your schedule.",
         create:count > 1 ? count + " shifts created." : "Shift created." };
       setMessage({text:labels[body.action]});
       if (count) setDate(body.dates[0]);
-      setFilter(body.action === "claim" ? "My shifts" : "Team");
+      if (body.action === "accept") {
+        const accepted = data.requests.find(item => item.id === body.requestId);
+        if (accepted) setDate(accepted.shift.date);
+      }
+      setFilter(body.action === "claim" || body.action === "accept" ? "My shifts" : "Team");
     } catch (err) {
-      if (body.action !== "claim") throw err;
+      if (manage) throw err;
       setMessage({text:err.message, failed:true});
     }
     select(null);
@@ -164,6 +184,9 @@ export default function Schedule({ user }) {
   return <div className="schedule">
     <div className="page-header">
       <div><h1 className="title">Schedule</h1><p className="subtitle">Tustin · Pacific time</p></div>
+      {!manage && <button className="btn-secondary" disabled={!data} onClick={() => select({requests:true})}>
+        Requests ({data?.requests?.length || 0})
+      </button>}
       {manage && <button className="btn-primary" disabled={!data} onClick={() => select({date})}>
         <span aria-hidden="true">+</span> New shift</button>}
     </div>
@@ -183,8 +206,10 @@ export default function Schedule({ user }) {
           })}
         </div>
       </>}
-    {selection && (manage
+    {selection && data && (manage
       ? <SlotEditor {...selection} staff={data.staff} onClose={() => select(null)} onSave={save} />
+      : selection.requests ? <RequestList requests={data.requests || []} onClose={() => select(null)} onSave={save} />
+      : selection.slot.mine ? <RequestForm slot={selection.slot} data={data} onClose={() => select(null)} onSave={save} />
       : <ClaimShift slot={selection.slot} onClose={() => select(null)} onClaim={save} />)}
   </div>;
 }
