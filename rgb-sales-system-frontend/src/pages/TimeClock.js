@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ReminderButton, ReminderDialog } from "./ClockOutReminder";
 import { api } from "../api";
 import PunchPanel from "./PunchPanel";
 import ShiftDialog from "./ShiftDialog";
@@ -39,7 +40,7 @@ function Summary({ people, data, now }) {
   </dl>;
 }
 
-function TeamHours({ data, now, choose }) {
+function TeamHours({ data, now, choose, reminder }) {
   return <section className="time-records">
     <h2>All staff <span>{data.people.filter(p => p.open).length} on the clock</span></h2>
     <table aria-label="Staff hours">
@@ -49,7 +50,7 @@ function TeamHours({ data, now, choose }) {
         <th scope="row"><button className="time-person" onClick={() => choose(person.email)}>
           <strong dir="auto">{person.name || person.email}</strong>
           {person.name && <span>{person.email}</span>}
-        </button>{person.open && <span className="time-live">On the clock</span>}</th>
+        </button>{person.open && <span className="time-live">On the clock</span>}{reminder(person)}</th>
         {totals(person, data, now).map((value, i) =>
           <td key={i} data-label={["Day", "Week", "Two weeks"][i]}>{hours(value)}</td>)}
       </tr>)}</tbody>
@@ -57,7 +58,7 @@ function TeamHours({ data, now, choose }) {
   </section>;
 }
 
-function ShiftHistory({ data, now, person, view }) {
+function ShiftHistory({ data, now, person, view, reminder }) {
   const shifts = [...person.shifts].reverse();
   return <section className="time-records">
     <h2>Shifts <span>{range(data.periodStart, data.periodEnd)}</span></h2>
@@ -72,6 +73,7 @@ function ShiftHistory({ data, now, person, view }) {
           </div>
           {shift.lastEdit && <span className="time-edited">Edited</span>}
           <strong>{hours(Math.max(0, duration))}</strong>
+          {shift.id === person.open?.id && reminder(person)}
           {view && <button className="btn-secondary" onClick={() => view({ person, shift })}>View details</button>}
         </li>;
       })}</ul>}
@@ -120,11 +122,26 @@ export default function TimeClock({ user }) {
     if (!data) return;
     const timer = setInterval(() => {
       const current = data.now + Date.now() - data.received;
-      if (!date && current >= data.dayEnd) refresh();
+      if (!editing && !date && current >= data.dayEnd) refresh();
       else setNow(current);
     }, 1000);
     return () => clearInterval(timer);
-  }, [data, date]);
+  }, [data, date, editing]);
+
+  function reminder({ name, email, open }) {
+    if (!team || user.role !== "admin" || email === user.email || !open?.id || open.end !== null) return null;
+    const punch = { ...open, name, email };
+    return <ReminderButton punch={punch} now={now} onClick={() => setEditing({ reminder: punch })} />;
+  }
+
+  function reminded(remindAfter, message) {
+    const { id, email } = editing.reminder;
+    setData(current => ({ ...current, people: current.people.map(person =>
+      person.email === email && person.open?.id === id
+        ? { ...person, open: { ...person.open, remindAfter } } : person) }));
+    setEditing(null);
+    setNotice(message);
+  }
 
   function saved(message) {
     setEditing(null);
@@ -161,9 +178,11 @@ export default function TimeClock({ user }) {
           <WorkDate date={data.date} change={value => { setDate(value); setNotice(""); }} refresh={refresh} />
         </div>
         <Summary people={person ? [person] : data.people} data={data} now={now} />
-        {person ? <ShiftHistory person={person} data={data} now={now} view={team ? setEditing : null} />
-          : <TeamHours data={data} now={now} choose={setSelected} />}
+        {person ? <ShiftHistory person={person} data={data} now={now} view={team ? setEditing : null} reminder={reminder} />
+          : <TeamHours data={data} now={now} choose={setSelected} reminder={reminder} />}
       </>}
-    {editing && <ShiftDialog {...editing} onClose={() => setEditing(null)} onSaved={() => saved("Shift updated.")} />}
+    {editing && (editing.reminder
+      ? <ReminderDialog punch={editing.reminder} onClose={() => setEditing(null)} onQueued={reminded} />
+      : <ShiftDialog {...editing} onClose={() => setEditing(null)} onSaved={() => saved("Shift updated.")} />)}
   </div>;
 }

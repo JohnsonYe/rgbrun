@@ -11,6 +11,14 @@ export type ScheduleNotice = {
   previous?: ShiftTime;
 };
 
+export type MailNotice = ScheduleNotice | {
+  kind: 'clockOut';
+  name: string;
+  actor: string;
+  start: number;
+  reminderId: string;
+};
+
 const timeZone = 'America/Los_Angeles';
 const day = new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'full' });
 const shortDate = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' });
@@ -71,7 +79,18 @@ function wording({ kind, actor, shifts, other }: ScheduleNotice) {
   }
 }
 
-export function scheduleContent(notice: ScheduleNotice, url: string) {
+export function scheduleContent(notice: MailNotice, url: string) {
+  if (notice.kind === 'clockOut') {
+    return staffEmail({
+      name: notice.name, title: 'Clock-out reminder', subject: 'RGB Run · Clock-out reminder',
+      preview: 'Please check your time clock at RGB Run.',
+      intro: notice.actor + ' noticed you’re still clocked in. Sign in to clock out when you finish work.',
+      details: [{ label: 'Clocked in', value: day.format(notice.start) + ' at ' + clock.format(notice.start) }],
+      action: 'Open time clock', url,
+      note: 'If you finished earlier, ask an admin to correct your clock-out time. If you already clocked out, you can ignore this reminder.',
+      footer: 'RGB Run · Tustin, CA · Times are shown in Pacific time.',
+    });
+  }
   const { title, intro, action, note, label, second } = wording(notice);
   const shifts = [...notice.shifts].sort((a, b) => a.start - b.start);
   const details = [

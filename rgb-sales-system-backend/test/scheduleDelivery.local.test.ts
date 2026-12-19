@@ -1,6 +1,6 @@
 import { describeLocal, setupDynamo } from './localDynamo';
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
-import { db, queryAll } from '../lambda/store';
+import { db, queryAll, table } from '../lambda/store';
 import { queueNotice } from '../lambda/scheduleQueue';
 import { handler } from '../lambda/scheduleDelivery';
 
@@ -136,5 +136,70 @@ describeLocal('schedule mail delivery', () => {
     expect((await queryAll('AUDIT')).filter(row => row.target === recipient)).toMatchObject([{
       actor: 'Schedule mailer', action: 'schedule.email.failed', details: { kind: 'assigned' },
     }]);
+  });
+
+  const reminder = { kind: 'clockOut' as const, name: 'Alex', actor: 'Casey', start, reminderId: 'reminder-1' };
+  const setMarker = (reminderId?: string) => db.send(new PutCommand({
+    TableName: table, Item: { PK: 'SHIFT#' + email, SK: 'STATE', reminderId },
+  }));
+  const remind = () => db.send(new PutCommand(queueNotice(email, reminder).Put));
+
+  it('delivers one clock-out reminder to the person still clocked in, linking only to their time clock', async () => {
+    await setMarker(reminder.reminderId);
+    await remind();
+    const commands = jest.spyOn(db, 'send');
+    await Promise.all([handler(), handler()]);
+    expect(commands).toHaveBeenCalledWith(expect.objectContaining({ input: {
+      TableName: table, Key: { PK: 'SHIFT#' + email, SK: 'STATE' },
+      ConsistentRead: true, ProjectionExpression: 'reminderId',
+    } }));
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    const message = mockSend.mock.calls[0][0].input;
+    expect(message.Destination).toEqual({ ToAddresses: [email] });
+    expect(message.Content.Simple.Body.Html.Data).toContain('href="https://sales.example.org/rgb/time"');
+    expect(message.Content.Simple.Body.Text.Data).not.toContain('/schedule');
+    expect(await outbox()).toEqual([]);
+  });
+
+  it.each([undefined, 'later-reminder'])('discards closed or superseded reminders (marker %p)', async marker => {
+    const previousAudit = await queryAll('AUDIT');
+    await remind();
+    await setMarker(marker);
+    await handler();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await outbox()).toEqual([]);
+    expect(await queryAll('AUDIT')).toEqual(previousAudit);
+  });
+
+  it('checks the marker again after an SES failure so a clock-out stops the retry', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const now = Date.now();
+    const time = jest.spyOn(Date, 'now').mockReturnValue(now);
+    await setMarker(reminder.reminderId);
+    await remind();
+    mockSend.mockRejectedValueOnce(new Error('Unavailable'));
+    await handler();
+    expect(await outbox()).toHaveLength(1);
+    await setMarker();
+    time.mockReturnValue(now + 61000);
+    await handler();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('expires a reminder at 15 minutes with its own audit entry', async () => {
+    const now = Date.now();
+    const time = jest.spyOn(Date, 'now').mockReturnValue(now);
+    await setMarker(reminder.reminderId);
+    await remind();
+    const [queued] = await outbox();
+    expect(queued.deliverBy).toBe(now + 15 * 60000);
+    time.mockReturnValue(queued.deliverBy);
+    await handler();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await outbox()).toEqual([]);
+    expect(await queryAll('AUDIT')).toContainEqual(expect.objectContaining({
+      target: email, action: 'time.reminder.failed', details: { kind: 'clockOut' },
+    }));
   });
 });

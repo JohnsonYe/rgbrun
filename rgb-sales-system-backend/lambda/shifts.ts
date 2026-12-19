@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { GetCommand, QueryCommand, QueryCommandInput } from '@aws-sdk/lib-dynamodb';
-import { Actor, Body, emailOf, requireVersion, transact } from './auth';
+import { Actor, Body, canManageStaffing, emailOf, getAccount, requireVersion, transact } from './auth';
+import { displayName } from './scheduleNotices';
+import { queueNotice, reminderWindowMs } from './scheduleQueue';
 import { auditWrite, db, HttpError, table } from './store';
 
 export type LocationFix = {
@@ -23,7 +25,7 @@ export type Shift = {
   clockOut?: Evidence;
   lastEdit?: { by: string; at: number; reason: string };
 };
-type Timeline = { version?: string; open: Shift | null };
+type Timeline = { version?: string; open: Shift | null; remindAfter?: number };
 
 const partition = (email: string) => 'SHIFT#' + email;
 const sortKey = (start: number) => String(start).padStart(16, '0');
@@ -35,7 +37,7 @@ async function timeline(email: string): Promise<Timeline> {
   const { Item } = await db.send(new GetCommand({
     TableName: table, Key: { PK: partition(email), SK: 'STATE' }, ConsistentRead: true,
   }));
-  return { version: Item?.version, open: Item?.open ?? null };
+  return { version: Item?.version, open: Item?.open ?? null, remindAfter: Item?.remindAfter };
 }
 
 // The preceding shift is the only one that can carry over into a reporting period.
@@ -75,7 +77,7 @@ export async function shiftsFor(email: string, from: number, to: number) {
     const latest = await timeline(email);
     if (latest.version === state.version) {
       const overlaps = prior && (prior.end === null || prior.end > first);
-      return { shifts: overlaps ? [prior, ...current] : current, open: latest.open };
+      return { shifts: overlaps ? [prior, ...current] : current, open: latest.open, remindAfter: latest.remindAfter };
     }
     state = latest;
   }
@@ -99,7 +101,14 @@ async function save(actor: Actor, state: Timeline, shift: Shift, action: string,
   try {
     await transact([
       requireVersion(actor),
-      { Put: { TableName: table, Item: { PK, SK: 'STATE', open, version }, ...guard } },
+      // Keep the cooldown while this shift stays open. Only a correction to
+      // this punch invalidates the queued email with its old clock-in time.
+      state.open && open ? { Update: {
+        TableName: table, Key: { PK, SK: 'STATE' }, ...guard,
+        UpdateExpression: 'SET #v = :next, #open = :open' + (state.open.id === id ? ' REMOVE reminderId' : ''),
+        ExpressionAttributeNames: { '#v': 'version', '#open': 'open' },
+        ExpressionAttributeValues: { ':v': state.version, ':next': version, ':open': open },
+      } } : { Put: { TableName: table, Item: { PK, SK: 'STATE', open, version }, ...guard } },
       { Put: { TableName: table, Item: { PK, SK: sortKey(start), shift } } },
       ...(old && start !== old.start
         ? [{ Delete: { TableName: table, Key: { PK, SK: sortKey(old.start) } } }] : []),
@@ -140,6 +149,42 @@ export async function clockOut(actor: Actor, id: unknown, evidence: Evidence): P
   return save(actor, state, {
     ...old, end, originalEnd: end, clockOut: evidence, version: versionFor(old.start),
   }, 'time.out');
+}
+
+export async function remindToClockOut(actor: Actor, body: Body) {
+  if (!canManageStaffing(actor.role) || actor.mustChangePassword) {
+    throw new HttpError(403, 'Manager or admin access required.');
+  }
+  const email = emailOf(body.email);
+  if (email === actor.email) throw new HttpError(400, 'Select another staff member.');
+  const [{ open, remindAfter }, recipient] = await Promise.all([timeline(email), getAccount(email)]);
+  if (!recipient || !open || open.id !== body.id || open.end !== null) throw conflict();
+  const now = Date.now();
+  if (remindAfter && remindAfter > now) throw new HttpError(429, 'A reminder was queued recently. Refresh to see when you can send another.');
+  const reminderId = randomUUID();
+  const next = now + reminderWindowMs;
+  const notice = queueNotice(email, {
+    kind: 'clockOut', name: displayName(recipient), actor: displayName(actor), start: open.start, reminderId,
+  });
+  try {
+    await transact([
+      requireVersion(actor), requireVersion(recipient),
+      { Update: {
+        TableName: table, Key: { PK: partition(email), SK: 'STATE' },
+        UpdateExpression: 'SET reminderId = :id, remindAfter = :next',
+        ConditionExpression: '#open.#version = :version AND (attribute_not_exists(remindAfter) OR remindAfter <= :now)',
+        ExpressionAttributeNames: { '#open': 'open', '#version': 'version' },
+        ExpressionAttributeValues: { ':version': open.version, ':now': now, ':id': reminderId, ':next': next },
+      } },
+      notice, auditWrite(actor.email, 'time.remind', email, { id: open.id, start: open.start }),
+    ]);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 409) {
+      throw new HttpError(409, 'The shift changed or another reminder was queued. Refresh and try again.');
+    }
+    throw error;
+  }
+  return { remindAfter: next };
 }
 
 function time(input: unknown, now: number): number {

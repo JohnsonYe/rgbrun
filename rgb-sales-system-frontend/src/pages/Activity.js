@@ -9,6 +9,7 @@ const labels = {
   "schedule.decline": "Declined a shift change", "schedule.cancel": "Withdrew a shift request",
   "schedule.claim": "Claimed shift", "schedule.delete": "Removed shift",
   "time.view": "Viewed hours", "time.in": "Clocked in", "time.out": "Clocked out", "time.edit": "Corrected shift",
+  "time.remind": "Queued clock-out reminder", "time.reminder.failed": "Clock-out reminder failed",
   login: "Signed in", logout: "Signed out", "password.change": "Set password",
   "user.create": "Created employee", "user.reset": "Reset password", "user.role": "Changed role",
   "user.invite": "Invited staff", "invite.accept": "Accepted invitation", "invite.failed": "Delivery failed",

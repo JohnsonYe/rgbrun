@@ -10,25 +10,30 @@ import { calendarDate, midnight, pacificDate } from './timeReport';
 async function attendance(person: Person, actor: Actor, slots: Slot[], first: string, last: string) {
   const { email } = person;
   const mine = email === actor.email;
+  const manage = canManageStaffing(actor.role);
   const from = midnight(calendarDate(first));
   const until = midnight(calendarDate(addDays(last, 2)));
   if (from > Date.now()) return [];
-  const { shifts } = await shiftsFor(email, from, until);
+  const { shifts, remindAfter } = await shiftsFor(email, from, until);
   const assigned = slots.filter(slot => slot.email === email);
-  return shifts.flatMap(({ start, end }) => {
+  return shifts.flatMap(({ id, start, end }) => {
     // Use the first overlapping shift near clock-in, including early starts across midnight.
     // A forgotten clock-out must not keep moving an old punch onto later schedules.
     const punched = pacificDate.format(start);
     const active = assigned.find(slot => slot.end > start && slot.start < (end ?? Date.now()) &&
       slot.date <= addDays(punched, 1));
     const date = active?.date ?? punched;
-    if (date < first || date > last) return [];
+    const canRemind = manage && !mine && end === null;
+    // Keep older open punches on their original date, visible above the current calendar.
+    const carriedOver = date < first && canRemind && pacificDate.format(Date.now()) <= last;
+    if (date > last || (date < first && !carriedOver)) return [];
     // Wait for both the Pacific workday and any scheduled overnight hours to finish.
     const missingAt = end === null
       ? Math.max(midnight(calendarDate(addDays(date, 1))), active?.end ?? 0)
       : undefined;
     return [{ slotId: active?.id, date, start, end, missingAt, mine, name: displayName(person),
-      email: canManageStaffing(actor.role) ? email : undefined }];
+      email: manage ? email : undefined,
+      ...(canRemind && { id, remindAfter }) }];
   });
 }
 

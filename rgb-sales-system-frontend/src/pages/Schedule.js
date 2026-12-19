@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { EarlierPunch, ReminderButton, ReminderDialog } from "./ClockOutReminder";
 import { api, post } from "../api";
 import { canManageStaffing } from "../roles";
 import Dialog from "../components/Modal/Dialog";
@@ -80,9 +81,14 @@ function ShiftCard({ slot, manage, select, now }) {
       {missing && <b className="missing-flag">Missing clock-out</b>}
     </span>}
   </>;
-  return editable || available || canRequest
+  const card = editable || available || canRequest
     ? <button className={style} onClick={() => select(canRequest && slot.pending ? {requests:true} : { date:slot.date, slot })}>{body}</button>
     : <div className={style}>{body}</div>;
+  const punch = manage && slot.punches.find(p => p.id && p.email && !p.mine && p.end === null);
+  return punch ? <div className="shift-with-reminder">
+    {card}
+    <ReminderButton punch={punch} now={now} onClick={() => select({ reminder: punch })} />
+  </div> : card;
 }
 
 function DayColumn({ day, slots, manage, select, now }) {
@@ -147,13 +153,21 @@ export default function Schedule({ user }) {
 
   useEffect(() => {
     if (!data || selection) return;
-    const deadlines = data.actual.map(punch => punch.missingAt).filter(at => at > data.now);
+    const deadlines = data.actual.flatMap(punch => [punch.missingAt, punch.remindAfter]).filter(at => at > data.now);
     if (!deadlines.length) return;
     // Fetch fresh punches at the deadline in case the employee clocked out in another tab.
     const delay = Math.min(...deadlines) - data.now - (Date.now() - data.received);
     const timer = setTimeout(refresh, Math.max(0, delay));
     return () => clearTimeout(timer);
   }, [data, selection]);
+
+  function reminded(remindAfter, text) {
+    const { id, email } = selection.reminder;
+    setData(current => ({ ...current, actual: current.actual.map(punch =>
+      punch.id === id && punch.email === email ? { ...punch, remindAfter } : punch) }));
+    setMessage({ text });
+    select(null);
+  }
 
   async function save(body) {
     try {
@@ -198,6 +212,8 @@ export default function Schedule({ user }) {
           {["Team", "My shifts", "Open shifts"].map(label => <button key={label}
             aria-pressed={filter === label} onClick={() => setFilter(label)}>{label}</button>)}
         </div>
+        {manage && filter === "Team" && data.actual.filter(punch => punch.date < first && punch.id).map(punch =>
+          <EarlierPunch key={punch.id} punch={punch} now={data.now} onClick={() => select({ reminder: punch })} />)}
         <div className="shift-week">
           {Array.from({length:7}, (_,index) => {
             const day = addDays(first,index);
@@ -206,8 +222,9 @@ export default function Schedule({ user }) {
           })}
         </div>
       </>}
-    {selection && data && (manage
-      ? <SlotEditor {...selection} staff={data.staff} onClose={() => select(null)} onSave={save} />
+    {selection && data && (selection.reminder
+      ? <ReminderDialog punch={selection.reminder} onClose={() => select(null)} onQueued={reminded} />
+      : manage ? <SlotEditor {...selection} staff={data.staff} onClose={() => select(null)} onSave={save} />
       : selection.requests ? <RequestList requests={data.requests || []} onClose={() => select(null)} onSave={save} />
       : selection.slot.mine ? <RequestForm slot={selection.slot} data={data} onClose={() => select(null)} onSave={save} />
       : <ClaimShift slot={selection.slot} onClose={() => select(null)} onClaim={save} />)}

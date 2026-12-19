@@ -1,7 +1,7 @@
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import { authenticate, canManageStaffing, changePassword, listUsers, login, logout, manageUser, publicUser } from './auth';
-import { clockIn, clockOut, editShift } from './shifts';
+import { clockIn, clockOut, editShift, remindToClockOut } from './shifts';
 import { locationFix, punchEvidence, site } from './location';
 import { scheduleReport } from './scheduleReport';
 import { changeSchedule } from './scheduleStore';
@@ -45,6 +45,7 @@ async function route(event: APIGatewayProxyEvent) {
     return auditedRead(email, 'time', { ...report, site }, query?.scope === 'team' ? 'Team' : email);
   }
   if (path === 'POST /time') {
+    if (body.action === 'remind') return remindToClockOut(actor, body);
     const evidence = punchEvidence(event);
     if (body.action === 'in') await clockIn(actor, { ...evidence, location: locationFix(body.location) });
     else if (body.action === 'out') await clockOut(actor, body.id, evidence);

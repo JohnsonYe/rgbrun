@@ -21,6 +21,17 @@ test('one authenticated entry point serves both old and new routes with managed 
   expect(delivery?.[1].Properties.PolicyDocument.Statement).toContainEqual(expect.objectContaining({
     Action: 'dynamodb:PutItem', Condition: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['AUDIT'] } },
   }));
+  const reads = delivery?.[1].Properties.PolicyDocument.Statement.filter(
+    (statement: { Action: string | string[] }) => statement.Action.includes('dynamodb:GetItem'));
+  expect(reads).toEqual([expect.objectContaining({
+    Effect: 'Allow', Action: 'dynamodb:GetItem',
+    Condition: {
+      'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['SHIFT#*'] },
+      'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['PK', 'SK', 'reminderId'] },
+      'ForAnyValue:StringEquals': { 'dynamodb:Attributes': ['reminderId'] },
+      Null: { 'dynamodb:LeadingKeys': 'false', 'dynamodb:Attributes': 'false' },
+    },
+  })]);
   expect(JSON.stringify(delivery)).toContain('SCHEDULE_MAIL');
   expect(JSON.stringify(delivery)).toContain('ses:FromAddress');
   expect(JSON.stringify(delivery)).not.toContain('secretsmanager');

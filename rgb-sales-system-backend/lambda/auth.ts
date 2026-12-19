@@ -77,7 +77,7 @@ async function matches(account: Account, password: string) {
   return timingSafeEqual(await derive(password, account.salt), Buffer.from(account.passwordHash, 'hex'));
 }
 
-async function getAccount(email: string) {
+export async function getAccount(email: string) {
   const result = await db.send(new GetCommand({ TableName: table, Key: accountKey(email), ConsistentRead: true }));
   return result.Item as Account | undefined;
 }
