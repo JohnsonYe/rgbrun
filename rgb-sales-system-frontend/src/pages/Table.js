@@ -24,6 +24,7 @@ const categoryBadgeClass = (value) => {
     const v = (value || "").toUpperCase();
     if (v === "GAME") return "badge badge-game";
     if (v === "DRINK") return "badge badge-drink";
+    if (v === "MIXED") return "badge badge-mixed";
     if (v === "SNACK") return "badge badge-snack";
     return "badge badge-default";
 };
@@ -42,9 +43,9 @@ const itemBadgeClass = (value) => {
     return null;
 };
 
-function SnackDetails({ items }) {
+function ItemDetails({ items }) {
     return (
-        <ul className="snack-details">
+        <ul className="item-details">
             {items.map((item) => (
                 <li key={item.id}>
                     <strong>{item.name}</strong> · {item.quantity} × ${dollars(item.unitPriceCents)}
@@ -154,7 +155,7 @@ const SalesTable = ({
                     <span className={categoryBadgeClass(sale.type)}>{sale.type || "—"}</span>
                 </td>
                 <td>
-                    {sale.items ? <SnackDetails items={sale.items} /> : itemBadge ? (
+                    {sale.items ? <ItemDetails items={sale.items} /> : itemBadge ? (
                         <span className={itemBadge}>{sale.gameType}</span>
                     ) : (
                         <span className="cell-muted">{sale.gameType || "—"}</span>
@@ -167,9 +168,9 @@ const SalesTable = ({
                 <td>
                     <span className={paymentBadgeClass(sale.paymentType)}>{sale.paymentType}</span>
                 </td>
-                <td className="cell-muted">{sale.type === "SNACK" ? "—" : `${sale.discount}%`}</td>
+                <td className="cell-muted">{sale.items || sale.type === "SNACK" ? "—" : `${sale.discount}%`}</td>
                 <td>
-                    {sale.type === "SNACK" ? "—" : editRowId === sale.SK ? (
+                    {sale.items || sale.type === "SNACK" ? "—" : editRowId === sale.SK ? (
                         <input
                             className="row-input"
                             aria-label="Score"

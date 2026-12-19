@@ -7,8 +7,8 @@ import { scheduleReport } from './scheduleReport';
 import { changeSchedule } from './scheduleStore';
 import { timeReport } from './timeReport';
 import { invite, acceptInvite } from './invites';
-import { createSnackSale, listInventory, manageInventory } from './inventory';
-import { createRecord, readRecords, updateRecord } from './records';
+import { createInventorySale, listInventory, manageInventory } from './inventory';
+import { createParty, readRecords, updateRecord } from './records';
 import { auditPage, auditWrite, db, HttpError } from './store';
 
 function parseBody(raw: string | null): Record<string, unknown> {
@@ -54,8 +54,7 @@ async function route(event: APIGatewayProxyEvent) {
   if (resource === '/sales' || resource === '/party') {
     const kind = resource === '/sales' ? 'sales' : 'party';
     if (method === 'POST') {
-      if (kind === 'sales' && body.salesType === 'SNACK') return createSnackSale(email, body);
-      return createRecord(kind, email, body);
+      return kind === 'sales' ? createInventorySale(email, body) : createParty(email, body);
     }
     if (method === 'PUT') return updateRecord(kind, email, body);
     if (method === 'GET') {

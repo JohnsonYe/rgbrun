@@ -1,8 +1,9 @@
 import { SalesType, PaymentType } from '../enum/salesEnum';
 
-export interface SnackLine {
+export interface InventoryLine {
   id: string;
   name: string;
+  category: SalesType.DRINK | SalesType.SNACK;
   quantity: number;
   priceCents: number;
   unitPriceCents: number;
@@ -21,5 +22,5 @@ export interface ISales {
   type: SalesType;
   gameType: string;
   createdBy: string;
-  items?: SnackLine[];
+  items?: InventoryLine[];
 }
