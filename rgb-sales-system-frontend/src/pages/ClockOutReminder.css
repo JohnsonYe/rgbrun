@@ -1,0 +1,38 @@
+button.clock-remind {
+  min-height: 44px;
+  background: white;
+  color: var(--accent);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 7px 10px;
+  text-wrap: balance;
+  cursor: pointer;
+}
+.clock-remind:hover:enabled { background: #edf4ff; border-color: currentColor; }
+.clock-remind:disabled { color: var(--muted); background: #f7f9fd; cursor: default; }
+.shift-with-reminder { min-width: 0; }
+.shift-with-reminder .shift-card { border-radius: 9px 9px 0 0; }
+.shift-with-reminder .clock-remind { width: 100%; border-radius: 0 0 9px 9px; overflow-wrap: anywhere; }
+.time-records th .clock-remind { margin: 4px 0 4px 10px; }
+.remind-dialog p { line-height: 1.5; overflow-wrap: anywhere; }
+.remind-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+@media (max-width: 720px) {
+  .time-records .clock-remind { display: block; width: 100%; }
+  .time-records th .clock-remind { margin: 10px 0 0; }
+}
+.earlier-punch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #fff5e2;
+  color: #753c08;
+  overflow-wrap: anywhere;
+}

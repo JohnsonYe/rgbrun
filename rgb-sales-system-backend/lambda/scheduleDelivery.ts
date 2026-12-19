@@ -1,7 +1,7 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
-import { DeleteCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { scheduleContent, ScheduleNotice } from './scheduleEmail';
+import { DeleteCommand, GetCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { scheduleContent, MailNotice } from './scheduleEmail';
 import { mailPartition, queueNotice } from './scheduleQueue';
 import { auditWrite, db, table } from './store';
 import { pacificDate } from './timeReport';
@@ -9,10 +9,14 @@ import { pacificDate } from './timeReport';
 type Message = ReturnType<typeof queueNotice>['Put']['Item'];
 const maxAttempts = 5;
 
-function scheduleLink(notice: ScheduleNotice) {
+function noticeLink(notice: MailNotice) {
   const base = new URL(process.env.APP_URL || '');
   if (base.protocol !== 'https:' || base.username || base.password || base.hash || base.search) {
     throw new Error('Invalid schedule URL');
+  }
+  if (notice.kind === 'clockOut') {
+    base.pathname = base.pathname.replace(/\/?$/, '/time');
+    return base.href;
   }
   base.pathname = base.pathname.replace(/\/?$/, '/schedule');
   base.searchParams.set('date', pacificDate.format(notice.shifts[0].start));
@@ -40,6 +44,7 @@ async function reserve({ PK, SK, attempts }: Message) {
 }
 
 async function recordFailure({ PK, SK, attempts, notice, email }: Message) {
+  const action = notice.kind === 'clockOut' ? 'time.reminder.failed' : 'schedule.email.failed';
   // Record the failed delivery and remove it together, even on a retry.
   await db.send(new TransactWriteCommand({ TransactItems: [
     { Delete: {
@@ -47,19 +52,32 @@ async function recordFailure({ PK, SK, attempts, notice, email }: Message) {
       ConditionExpression: 'attempts = :reserved',
       ExpressionAttributeValues: { ':reserved': attempts + 1 },
     } },
-    auditWrite('Schedule mailer', 'schedule.email.failed', email, { kind: notice.kind }),
+    auditWrite('Schedule mailer', action, email, { kind: notice.kind }),
   ] }));
   return true;
 }
 
+// The marker is cleared on clock-out and replaced on the next reminder.
+// Check only this field, immediately before every delivery attempt.
+async function isCurrent(email: string, notice: MailNotice) {
+  if (notice.kind !== 'clockOut') return true;
+  const { Item } = await db.send(new GetCommand({
+    TableName: table, Key: { PK: 'SHIFT#' + email, SK: 'STATE' },
+    ConsistentRead: true, ProjectionExpression: 'reminderId',
+  }));
+  return !!notice.reminderId && Item?.reminderId === notice.reminderId;
+}
+
 async function deliver(client: SESv2Client, row: Message) {
   const { SK, PK, email, notice, attempts, deliverBy } = row;
-  if (deliverBy <= Date.now() || attempts >= maxAttempts) return recordFailure(row);
   try {
-    await client.send(new SendEmailCommand({
-      FromEmailAddress: process.env.INVITE_FROM, Destination: { ToAddresses: [email] },
-      Content: { Simple: scheduleContent(notice, scheduleLink(notice)) },
-    }), { abortSignal: AbortSignal.timeout(5000) });
+    if (await isCurrent(email, notice)) {
+      if (deliverBy <= Date.now() || attempts >= maxAttempts) return recordFailure(row);
+      await client.send(new SendEmailCommand({
+        FromEmailAddress: process.env.INVITE_FROM, Destination: { ToAddresses: [email] },
+        Content: { Simple: scheduleContent(notice, noticeLink(notice)) },
+      }), { abortSignal: AbortSignal.timeout(5000) });
+    }
   } catch (error) {
     const retry = attempts + 1 < maxAttempts;
     console.error('Schedule email failed', SK, (error as Error)?.name, retry ? 'will retry' : 'attempts exhausted');

@@ -81,3 +81,22 @@ test('names are escaped in markup and kept readable in plain text', () => {
   expect(Body.Text.Data).toContain(name);
   expect(Body.Text.Data).toContain(actor);
 });
+
+test('clock-out reminders identify the original Pacific punch and explain how to correct an earlier finish', () => {
+  const { Subject, Body } = scheduleContent({
+    kind: 'clockOut', name: 'Sam <Lee>', actor: 'Casey & Alex', start: Date.parse('2026-12-17T01:30Z'),
+    reminderId: 'private-marker',
+  }, 'https://app.example.org/time');
+  expect(Subject.Data).toContain('Clock-out reminder');
+  for (const { Data } of [Body.Text, Body.Html]) {
+    expect(Data).toContain('Wednesday, December 16, 2026');
+    expect(Data).toContain('5:30 PM PST');
+    expect(Data).toContain('https://app.example.org/time');
+    expect(Data).toContain('Sign in');
+    expect(Data).toMatch(/admin.*correct/i);
+    expect(Data).not.toContain('private-marker');
+  }
+  expect(Body.Text.Data).toContain('Hi Sam <Lee>,');
+  expect(Body.Html.Data).toContain('Sam &lt;Lee&gt;');
+  expect(Body.Html.Data).toContain('Casey &amp; Alex');
+});

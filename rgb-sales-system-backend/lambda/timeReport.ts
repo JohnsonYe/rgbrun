@@ -47,7 +47,7 @@ function personalShift({ id, email, start, end, version }: Shift) {
 type Staff = Pick<Actor, 'name' | 'email' | 'role'>;
 
 async function timecard({ name, email, role }: Staff, range: ReturnType<typeof boundaries>, now: number, team: boolean) {
-  const { shifts: records, open } = await shiftsFor(email, Math.max(0, range.periodStart), range.periodEnd);
+  const { shifts: records, open, remindAfter } = await shiftsFor(email, Math.max(0, range.periodStart), range.periodEnd);
   // A current open shift has no known end, but that does not put it on a future timecard.
   const shifts = range.periodStart > now ? [] : records;
   const total = (from: number, to: number) => shifts.reduce((sum, { start, end }) => {
@@ -56,7 +56,7 @@ async function timecard({ name, email, role }: Staff, range: ReturnType<typeof b
   }, 0);
   return {
     name, email, role,
-    open: team || !open ? open : personalShift(open),
+    open: !open ? null : team ? { ...open, remindAfter } : personalShift(open),
     shifts: team ? shifts : shifts.map(personalShift),
     dayMs: total(range.dayStart, range.dayEnd),
     weekMs: total(range.weekStart, range.weekEnd),

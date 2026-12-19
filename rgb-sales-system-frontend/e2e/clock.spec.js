@@ -112,3 +112,68 @@ test("mobile clock-in checks location, clock-out works away, and an admin can co
     await expect(staff.getByRole("button", { name: /Casey Reed|New shift/ })).toHaveCount(0);
   });
 });
+
+test("a manager emails a clock-out reminder and the employee reviews the open punch", async ({
+  page: admin, context, credentials,
+}) => {
+  await firstSignIn(admin, "root@example.org", credentials.rootInitial);
+  await admin.getByRole("link", { name: "Team", exact: true }).click();
+  await button(admin, "Add employee").click();
+  await admin.getByLabel("Full name").fill("Casey Reed");
+  await admin.getByLabel("Email", { exact: true }).fill(employee);
+  await button(admin, "Create employee").click();
+  await expect(admin.getByRole("dialog")).toBeHidden();
+
+  await button(admin, "Invite by email").click();
+  await admin.getByLabel("Full name").fill("Morgan Lee");
+  await admin.getByLabel("Email", { exact: true }).fill("manager@example.org");
+  await admin.getByLabel("Role", { exact: true }).selectOption("manager");
+  await button(admin, "Send invitation").click();
+  await expect(admin.getByRole("dialog")).toBeHidden();
+  const manager = await context.newPage();
+  await manager.setViewportSize({ width: 390, height: 844 });
+  const invite = credentials.messages[0].Content.Simple.Body.Text.Data.match(/#invite=[a-zA-Z0-9_-]+/);
+  await manager.goto("/" + invite[0]);
+  await manager.getByLabel("New password", { exact: true }).fill(randomUUID());
+  await button(manager, "Accept invitation").click();
+
+  const staff = await context.newPage();
+  await firstSignIn(staff, employee, credentials.employeeInitial);
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation(worksite);
+  await staff.getByRole("link", { name: "Time clock" }).click();
+  await button(staff, "Check location").click();
+  await button(staff, "Clock in").click();
+  await expect(button(staff, "Clock out")).toBeVisible();
+
+  await manager.getByRole("link", { name: "Schedule" }).click();
+  const remind = button(manager, "Remind to clock out");
+  await remind.click();
+  const dialog = manager.getByRole("dialog", { name: "Send clock-out reminder?" });
+  await expect(dialog).toContainText("Casey Reed");
+  await expect(dialog).toContainText(employee);
+  await button(manager, "Send reminder").click();
+  await expect(manager.getByText(/Reminder queued for Casey Reed/)).toBeVisible();
+  await admin.getByRole("link", { name: "Time clock" }).click();
+  await button(admin, "Team hours").click();
+  await expect(admin.getByRole("button", { name: /Remind again at/ })).toBeDisabled();
+
+  await credentials.deliverScheduleMail();
+  expect(credentials.messages).toHaveLength(2);
+  const reminder = credentials.messages[1];
+  expect(reminder.Destination.ToAddresses).toEqual([employee]);
+  const { Text, Html } = reminder.Content.Simple.Body;
+  for (const body of [Text.Data, Html.Data]) {
+    expect(body).toContain("Morgan Lee");
+    expect(body).toContain("Casey Reed");
+    expect(body).toContain("https://sales.example.com/time");
+    expect(body).not.toContain("127.0.0.1");
+  }
+  await staff.goto(new URL(Text.Data.match(/https:\/\/sales\.example\.com\/time/)[0]).pathname);
+  await expect(button(staff, "Clock out")).toBeVisible();
+  await button(staff, "Clock out").click();
+  await expect(button(staff, "Check location")).toBeVisible();
+  await button(manager, "Refresh schedule").click();
+  await expect(manager.getByText("Unscheduled")).toBeVisible();
+  await expect(manager.getByRole("button", { name: /Remind/ })).toHaveCount(0);
+});

@@ -67,6 +67,18 @@ export class RgbSalesSystemBackendStack extends cdk.Stack {
       resources: [sales.tableArn],
       conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['SCHEDULE_MAIL'] } },
     }));
+    // DynamoDB requires primary keys in the allowlist. Require an explicit
+    // reminderId projection so the worker cannot read the rest of a timecard.
+    delivery.addToRolePolicy(new PolicyStatement({
+      actions: ['dynamodb:GetItem'],
+      resources: [sales.tableArn],
+      conditions: {
+        'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['SHIFT#*'] },
+        'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['PK', 'SK', 'reminderId'] },
+        'ForAnyValue:StringEquals': { 'dynamodb:Attributes': ['reminderId'] },
+        Null: { 'dynamodb:LeadingKeys': 'false', 'dynamodb:Attributes': 'false' },
+      },
+    }));
     delivery.addToRolePolicy(new PolicyStatement({
       actions: ['dynamodb:PutItem'],
       resources: [sales.tableArn],
