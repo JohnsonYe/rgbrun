@@ -207,11 +207,15 @@
   border-color: var(--color-danger);
 }
 
+.badge-mixed {
+  color: #6138a5;
+  background: #f1eaff;
+}
 .badge-snack {
   color: #086349;
   background: #dbf7e8;
 }
-.snack-details {
+.item-details {
   padding: 0;
   margin: 0;
   list-style: none;
@@ -219,7 +223,7 @@
   max-width: 18rem;
   overflow-wrap: anywhere;
 }
-.snack-details li + li { margin-top: .5rem; }
+.item-details li + li { margin-top: .5rem; }
 .sale-sort {
   background: none;
   border: none;

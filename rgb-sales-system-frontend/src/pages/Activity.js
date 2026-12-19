@@ -12,7 +12,7 @@ const labels = {
   login: "Signed in", logout: "Signed out", "password.change": "Set password",
   "user.create": "Created employee", "user.reset": "Reset password", "user.role": "Changed role",
   "user.invite": "Invited staff", "invite.accept": "Accepted invitation", "invite.failed": "Delivery failed",
-  "inventory.create": "Added snack", "inventory.update": "Edited snack", "inventory.delete": "Removed snack",
+  "inventory.create": "Added item", "inventory.update": "Edited item", "inventory.delete": "Removed item",
   "inventory.view": "Viewed inventory", "users.view": "Viewed team", "audit.view": "Viewed activity",
   "sales.create": "Recorded sale", "sales.update": "Edited sale", "sales.view": "Viewed sales",
   "party.create": "Booked party", "party.update": "Edited booking", "party.view": "Viewed bookings",

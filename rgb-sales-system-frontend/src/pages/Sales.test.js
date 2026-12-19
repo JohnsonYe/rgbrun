@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { api } from "../api";
 import TodaySales from "./TodaySales";
 import HistorySales from "./HistorySales";
 import { saleTime } from "./saleDisplay";
-import Modal from "../components/Modal/Modal";
 
 jest.mock("../api", () => ({ api: jest.fn() }));
 const click = (name) => fireEvent.click(screen.getByRole("button", { name }));
@@ -75,40 +74,17 @@ test("history fetches the selected date range, sorts and groups by category", as
   expect(screen.getAllByText(/Subtotal/)).toHaveLength(2);
 });
 
-test("game checkout sends discounts and counts through the shared sales API", async () => {
-  const close = jest.fn();
-  api.mockResolvedValueOnce({ salesData: sale });
-  render(<Modal onClose={close} setGlobalTodaySales={jest.fn()} />);
-  click("Challenge");
-  change("Adults", "4");
-  change("Kids (under 4ft)", "1");
-  change("Discount (%)", "25");
-  click("Cash");
-  click("Record Sale");
-  await waitFor(() => expect(close).toHaveBeenCalled());
-  expect(request(0)).toMatchObject({
-    quantity: 5, totalAmount: 70, salesType: "GAME", gameType: "CHALLENGE", paymentType: "CASH",
-  });
-});
-
-test("drink checkout sends per-drink quantities and keeps inputs on failure", async () => {
-  const close = jest.fn();
-  api.mockRejectedValueOnce(new Error("Could not save"));
-  render(<Modal onClose={close} setGlobalTodaySales={jest.fn()} />);
-  click("Drinks");
-  change("Drink 1", "Coke");
-  change("Quantity for drink 1", "3");
-  click("+ Add another drink");
-  change("Drink 2", "Water");
-  click("Cash");
-  click("Record Sale");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
-  expect(close).not.toHaveBeenCalled();
-  expect(request(0)).toMatchObject({
-    quantity: 4, totalAmount: 7, salesType: "DRINK", comment: "Coke: 3, Water: 1",
-  });
-  fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[1]);
-  expect(screen.getByText("$6.00")).toBeVisible();
+test("mixed receipts count once and show both items without a game score", async () => {
+  const drink = { id: "b", category: "DRINK", name: "Coke", quantity: 1, unitPriceCents: 200 };
+  api.mockResolvedValueOnce({ data: [{ ...snack, type: "MIXED", quantity: 3,
+    items: [...snack.items, drink], totalAmount: 2.50 }] });
+  render(<Today />);
+  await screen.findByText("MIXED");
+  expect(screen.getByText("Biscuit")).toBeVisible();
+  expect(screen.getByText("Coke")).toBeVisible();
+  click("Edit");
+  expect(screen.queryByLabelText("Score")).toBeNull();
+  expect(screen.getByLabelText("Comment")).toBeVisible();
 });
 
 test("empty sales and failed history requests show different states", async () => {

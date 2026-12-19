@@ -40,17 +40,6 @@ function money(input: unknown) {
   return value;
 }
 
-function saleFields(body: Body) {
-  const { quantity, paymentType, discount = 0, salesType, gameType } = body;
-  check(salesType === 'GAME' || salesType === 'DRINK', 'Invalid sale type.');
-  check(paymentType === 'CARD' || paymentType === 'CASH', 'Invalid payment type.');
-  check(typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity > 0, 'Invalid quantity.');
-  check(typeof discount === 'number' && discount >= 0 && discount <= 100, 'Invalid discount.');
-  check(salesType === 'DRINK' || gameType === 'NORMAL' || gameType === 'CHALLENGE', 'Invalid game.');
-  return { type: salesType, quantity, totalAmount: money(body.totalAmount), paymentType,
-    discount, gameType: salesType === 'GAME' ? gameType : '' };
-}
-
 function partyFields(body: Body) {
   const pkg = body.packageOption as Body | null;
   const { addOn30Minutes = 0, eventTime, endTime } = body;
@@ -66,14 +55,14 @@ function partyFields(body: Body) {
   };
 }
 
-export async function createRecord(kind: Kind, email: string, body: Body) {
-  const key = saleKey();
-  const fields = kind === 'party' ? partyFields(body) : saleFields(body);
-  const PK = kind === 'party' ? 'PARTY#' + body.eventDate : key.PK;
-  const Item = { PK, SK: key.SK, ...fields, comment: text(body.comment ?? ''), createdBy: email };
+export async function createParty(email: string, body: Body) {
+  const fields = partyFields(body);
+  const PK = 'PARTY#' + fields.eventDate;
+  const { SK } = saleKey();
+  const Item = { PK, SK, ...fields, comment: text(body.comment ?? ''), createdBy: email };
   await db.send(new TransactWriteCommand({ TransactItems: [
     { Put: { TableName: table, Item, ConditionExpression: 'attribute_not_exists(PK)' } },
-    auditWrite(email, kind + '.create', PK + '/' + key.SK),
+    auditWrite(email, 'party.create', PK + '/' + SK),
   ] }));
   return { salesData: Item };
 }

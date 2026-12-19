@@ -49,7 +49,7 @@ test("managers can manage inventory and see the schedule without admin tools", a
   reply({ user: { ...employee, role: "manager" } });
   reply({ items: [] });
   render(<App />);
-  await screen.findByRole("heading", { name: "Snack inventory" });
+  await screen.findByRole("heading", { name: "Inventory" });
   expect(screen.getByRole("link", { name: "Schedule" })).toHaveAttribute("href", "/schedule");
   expect(screen.queryByRole("link", { name: "Team" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Activity" })).toBeNull();

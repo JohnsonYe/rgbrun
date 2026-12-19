@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { TransactGetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
-import { ISales, SnackLine } from './dao/salesTableDao';
+import { ISales, InventoryLine } from './dao/salesTableDao';
 import { PaymentType, SalesType } from './enum/salesEnum';
 import { auditWrite, db, HttpError, queryAll, saleKey, table } from './store';
 
@@ -28,9 +28,21 @@ function text(value: unknown, max: number) {
   return value.trim();
 }
 
+function itemCategory(value: unknown = SalesType.SNACK): InventoryLine['category'] {
+  if (value !== SalesType.SNACK && value !== SalesType.DRINK) {
+    throw new HttpError(400, 'Choose a snack or drink.');
+  }
+  return value;
+}
+
+// Inventory created before drinks were supported has no category.
+const snackMatch = '(attribute_not_exists(#category) OR #category = :category)';
+
 export async function listInventory() {
   const rows = await queryAll('INVENTORY');
-  const items = rows.map(({ id, name, priceCents, stock, version }) => ({ id, name, priceCents, stock, version }));
+  const items = rows.map(({ id, name, category, priceCents, stock, version }) => ({
+    id, name, category: itemCategory(category), priceCents, stock, version,
+  }));
   return { items: items.sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
@@ -55,14 +67,20 @@ export async function manageInventory(email: string, method: string, body: Body)
   const name = text(body.name, 100);
   if (!name) throw new HttpError(400, 'Enter an item name.');
   const item = {
-    id, name, version: version + 1,
+    id, name, category: itemCategory(body.category), version: version + 1,
     priceCents: integer(body.priceCents, 'Price in cents'),
     stock: integer(body.stock, 'Stock'),
+  };
+  // A pre-upgrade editor cannot inadvertently convert a drink into a snack.
+  const editCondition = body.category !== undefined ? condition : {
+    ConditionExpression: condition.ConditionExpression + ' AND ' + snackMatch,
+    ExpressionAttributeNames: { ...condition.ExpressionAttributeNames, '#category': 'category' },
+    ExpressionAttributeValues: { ...condition.ExpressionAttributeValues, ':category': SalesType.SNACK },
   };
   await db.send(new TransactWriteCommand({ TransactItems: [
     { Put: {
       TableName: table, Item: { ...inventoryKey(id), ...item },
-      ...(creating ? { ConditionExpression: 'attribute_not_exists(PK)' } : condition),
+      ...(creating ? { ConditionExpression: 'attribute_not_exists(PK)' } : editCondition),
     } },
     auditWrite(email, creating ? 'inventory.create' : 'inventory.update', id, item),
   ] }));
@@ -71,7 +89,7 @@ export async function manageInventory(email: string, method: string, body: Body)
 
 function parseLines(items: unknown) {
   if (!Array.isArray(items) || !items.length || items.length > 50) {
-    throw new HttpError(400, 'Select between 1 and 50 snacks.');
+    throw new HttpError(400, 'Select between 1 and 50 items.');
   }
   const lines = items.map(item => ({
     id: itemId(item?.id),
@@ -80,18 +98,21 @@ function parseLines(items: unknown) {
     reason: text(item.reason ?? '', 500),
     name: item.name,
     priceCents: item.priceCents,
+    category: item.category === undefined ? undefined : itemCategory(item.category),
   }));
   if (new Set(lines.map(line => line.id)).size !== lines.length) {
-    throw new HttpError(400, 'Select each snack once and adjust the quantity.');
+    throw new HttpError(400, 'Select each item once and adjust the quantity.');
   }
   return lines;
 }
 
-function priceLines(lines: ReturnType<typeof parseLines>, records: { Item?: Body }[]): SnackLine[] {
-  return lines.map(({ id, quantity, unitPriceCents, reason, name, priceCents }, index) => {
+function priceLines(lines: ReturnType<typeof parseLines>, records: { Item?: Body }[]): InventoryLine[] {
+  return lines.map(({ id, quantity, unitPriceCents, reason, name, priceCents, category }, index) => {
     const item = records[index]?.Item;
+    const storedCategory = itemCategory(item?.category);
     if (!item || typeof item.stock !== 'number' || typeof item.name !== 'string' ||
         typeof item.priceCents !== 'number' || item.stock < quantity ||
+        (category !== undefined && category !== storedCategory) ||
         (name !== undefined && name !== item.name) ||
         (priceCents !== undefined && priceCents !== item.priceCents)) {
       throw new HttpError(409, 'Inventory changed. Reopen the sale to refresh prices and stock.');
@@ -99,25 +120,29 @@ function priceLines(lines: ReturnType<typeof parseLines>, records: { Item?: Body
     const override = item.priceCents !== unitPriceCents;
     if (override && !reason) throw new HttpError(400, 'Enter a reason for each price override.');
     return {
-      id, name: item.name, quantity, priceCents: item.priceCents, unitPriceCents,
+      id, name: item.name, category: storedCategory, quantity, priceCents: item.priceCents, unitPriceCents,
       ...(override && { reason }),
     };
   });
 }
 
-function deductStock(line: SnackLine) {
+function deductStock(line: InventoryLine) {
   return { Update: {
     TableName: table, Key: inventoryKey(line.id),
     UpdateExpression: 'SET #stock = #stock - :qty, #v = #v + :one',
-    ConditionExpression: '#stock >= :qty AND priceCents = :price AND #name = :name',
-    ExpressionAttributeNames: { '#stock': 'stock', '#v': 'version', '#name': 'name' },
+    ConditionExpression: '#stock >= :qty AND priceCents = :price AND #name = :name AND ' +
+      (line.category === SalesType.SNACK ? snackMatch : '#category = :category'),
+    ExpressionAttributeNames: { '#stock': 'stock', '#v': 'version', '#name': 'name', '#category': 'category' },
     ExpressionAttributeValues: {
-      ':qty': line.quantity, ':one': 1, ':price': line.priceCents, ':name': line.name,
+      ':qty': line.quantity, ':one': 1, ':price': line.priceCents, ':name': line.name, ':category': line.category,
     },
   } };
 }
 
-export async function createSnackSale(email: string, body: Body) {
+export async function createInventorySale(email: string, body: Body) {
+  if (body.salesType !== 'INVENTORY' && body.salesType !== SalesType.SNACK) {
+    throw new HttpError(400, 'Refresh the page and select snacks or drinks from inventory.');
+  }
   const { paymentType } = body;
   if (paymentType !== PaymentType.CARD && paymentType !== PaymentType.CASH) {
     throw new HttpError(400, 'Choose cash or card.');
@@ -139,8 +164,9 @@ export async function createSnackSale(email: string, body: Body) {
   }
   const items = priceLines(lines, Responses);
   const totalCents = items.reduce((sum, line) => sum + line.quantity * line.unitPriceCents, 0);
+  const type = items.every(item => item.category === items[0].category) ? items[0].category : SalesType.MIXED;
   const salesData: ISales = {
-    ...saleKey(), type: SalesType.SNACK, paymentType, createdBy: email, items, comment,
+    ...saleKey(), type, paymentType, createdBy: email, items, comment,
     quantity: items.reduce((sum, line) => sum + line.quantity, 0),
     gameType: items.map(item => item.name).join(', '),
     totalAmount: totalCents / 100, discount: 0,
@@ -153,7 +179,7 @@ export async function createSnackSale(email: string, body: Body) {
     } },
     { Put: { TableName: table, Item: salesData, ConditionExpression: 'attribute_not_exists(PK)' } },
     auditWrite(email, 'sales.create', salesData.PK + '/' + salesData.SK, {
-      type: SalesType.SNACK, items, totalCents, paymentType,
+      type, items, totalCents, paymentType,
     }),
   ] }));
   return { salesData };

@@ -47,56 +47,95 @@ async function addEmployee(page, rootInitial, rootPassword) {
   await expect(page.getByRole("row").filter({ hasText: employee })).toContainText("Casey Reed");
 }
 
-test("a staff sale records the override, seller and remaining stock", async ({ page, credentials }) => {
-  const { rootInitial, employeeInitial } = credentials;
-  const rootPassword = randomUUID();
-  await test.step("Set up an employee and inventory as root", async () => {
-    await addEmployee(page, rootInitial, rootPassword);
-    await page.getByRole("link", { name: "Inventory" }).click();
-    await click(page, "Add item");
-    await page.getByLabel("Item name").fill("Crackers");
-    await page.getByLabel("Unit price ($)").fill("2.25");
-    await page.getByLabel("In stock").fill("5");
-    await click(page, "Save item");
-    await expect(page.getByRole("button", { name: "Edit Crackers" })).toBeVisible();
-    await signOut(page);
-  });
+test.describe("Touch checkout", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("a staff sale records one mixed order, the override, seller and both stock changes", async ({ page, credentials }) => {
+    const { rootInitial, employeeInitial } = credentials;
+    const rootPassword = randomUUID();
+    await test.step("Set up an employee and inventory as root", async () => {
+      await addEmployee(page, rootInitial, rootPassword);
+      await page.getByRole("link", { name: "Inventory" }).click();
+      await click(page, "Add item");
+      const category = page.getByRole("combobox", { name: "Category" });
+      await expect(category).toHaveValue("SNACK");
+      await page.getByLabel("Item name").fill("Crackers");
+      await page.getByLabel("Unit price ($)").fill("2.25");
+      await page.getByLabel("In stock").fill("5");
+      await click(page, "Save item");
+      await expect(page.getByRole("button", { name: "Edit Crackers" })).toBeVisible();
+      await click(page, "Add item");
+      await category.selectOption("DRINK");
+      await page.getByLabel("Item name").fill("Iced tea");
+      await page.getByLabel("Unit price ($)").fill("1.50");
+      await page.getByLabel("In stock").fill("7");
+      await click(page, "Save item");
+      await expect(page.getByRole("button", { name: "Edit Iced tea" })).toBeVisible();
+      await signOut(page);
+    });
 
-  await test.step("Complete first sign-in on mobile and sell two packs", async () => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await signIn(page, employee.toUpperCase(), employeeInitial);
-    await setPassword(page, randomUUID());
-    await expect(page.getByRole("link", { name: /Inventory|Team|Activity/ })).toHaveCount(0);
-    await click(page, "Sale");
-    await click(page, "Snacks");
-    await page.getByLabel("Add snack").selectOption({ label: "Crackers · $2.25 · 5 in stock" });
-    await page.getByLabel("Quantity for Crackers").fill("2");
-    await page.getByLabel("Unit price ($) for Crackers").fill("1.75");
-    await click(page, "Cash");
-    await click(page, "Record sale · $3.50");
-    const reason = page.getByLabel("Reason for override for Crackers");
-    await expect(reason).toBeFocused();
-    await reason.fill("Birthday coupon");
-    await click(page, "Record sale · $3.50");
-    await expect(page.getByRole("dialog")).toBeHidden();
-    const sale = page.getByRole("row").filter({ hasText: "Crackers" });
-    await expect(sale).toContainText("Birthday coupon");
-    await expect(sale).toContainText(employee);
-    await expect(sale).toContainText("$3.50");
-    await signOut(page);
-  });
+    await test.step("Complete first sign-in on mobile and sell two packs and three drinks", async () => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await signIn(page, employee.toUpperCase(), employeeInitial);
+      await setPassword(page, randomUUID());
+      await expect(page.getByRole("link", { name: /Inventory|Team|Activity/ })).toHaveCount(0);
+      await click(page, "Sale");
+      const search = page.getByRole("combobox", { name: "Search items" });
+      await search.waitFor();
+      const drinks = page.getByRole("button", { name: "Drinks", exact: true });
+      await drinks.click();
+      await expect(drinks).toHaveAttribute("aria-pressed", "true");
+      await click(page, "All items");
+      await search.tap();
+      await expect(page.getByRole("button", { name: "Games" })).toHaveCount(0);
+      await expect(page.getByRole("option")).toHaveCount(2);
+      await search.press("Escape");
+      await expect(page.getByRole("listbox")).toBeHidden();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await click(page, "Snacks");
+      await search.click();
+      await expect(page.getByRole("option")).toHaveCount(1);
+      await search.fill("cRaC");
+      await page.getByRole("option", { name: /Crackers/ }).tap();
+      await page.getByLabel("Quantity for Crackers").fill("2");
+      await page.getByLabel("Unit price ($) for Crackers").fill("1.75");
+      await drinks.tap();
+      await search.fill("TEA");
+      await expect(page.getByRole("option", { name: /Iced tea/ })).toBeVisible();
+      await search.press("ArrowDown");
+      await search.press("Enter");
+      await page.getByLabel("Quantity for Iced tea").fill("3");
+      await click(page, "Cash");
+      await click(page, "Record sale · $8.00");
+      const reason = page.getByLabel("Reason for override for Crackers");
+      await expect(reason).toBeFocused();
+      await reason.fill("Birthday coupon");
+      await click(page, "Record sale · $8.00");
+      await expect(page.getByRole("dialog")).toBeHidden();
+      const sale = page.getByRole("row").filter({ hasText: "Crackers" });
+      await expect(sale).toContainText("Birthday coupon");
+      await expect(sale).toContainText(employee);
+      await expect(sale).toContainText("Iced tea");
+      await expect(sale).toContainText("$8.00");
+      await signOut(page);
+    });
 
-  await test.step("Verify the stock and audit record as root", async () => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await signIn(page, root, rootPassword);
-    await page.getByRole("link", { name: "Inventory" }).click();
-    await click(page, "Edit Crackers");
-    await expect(page.getByLabel("In stock")).toHaveValue("3");
-    await expect(page.getByLabel("Unit price ($)")).toHaveValue("2.25");
-    await page.keyboard.press("Escape");
-    await page.getByRole("link", { name: "Activity" }).click();
-    const audit = page.getByRole("row").filter({ hasText: "Birthday coupon" });
-    await expect(audit).toContainText(employee);
+    await test.step("Verify the stock and audit record as root", async () => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await signIn(page, root, rootPassword);
+      await page.getByRole("link", { name: "Inventory" }).click();
+      await click(page, "Edit Crackers");
+      await expect(page.getByLabel("In stock")).toHaveValue("3");
+      await expect(page.getByLabel("Unit price ($)")).toHaveValue("2.25");
+      await page.keyboard.press("Escape");
+      await click(page, "Edit Iced tea");
+      await expect(page.getByRole("combobox", { name: "Category" })).toHaveValue("DRINK");
+      await expect(page.getByLabel("In stock")).toHaveValue("4");
+      await expect(page.getByLabel("Unit price ($)")).toHaveValue("1.50");
+      await page.keyboard.press("Escape");
+      await page.getByRole("link", { name: "Activity" }).click();
+      const audit = page.getByRole("row").filter({ hasText: "Birthday coupon" });
+      await expect(audit).toContainText(employee);
+    });
   });
 });
 

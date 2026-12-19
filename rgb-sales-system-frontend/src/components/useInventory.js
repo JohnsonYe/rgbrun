@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 
+export const categoryName = category => category === "DRINK" ? "Drink" : "Snack";
 export const dollars = (cents) => (cents / 100).toFixed(2);
 export const toCents = (amount) => Math.round(Number(amount) * 100);
 
@@ -16,7 +17,7 @@ export default function useInventory() {
     setLoading(true);
     setError("");
     api("/inventory")
-      .then(({ items }) => { if (active) setItems(items); })
+      .then(({ items }) => { if (active) setItems(items.map(item => ({ category: "SNACK", ...item }))); })
       .catch((e) => { if (active) setError(e.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };

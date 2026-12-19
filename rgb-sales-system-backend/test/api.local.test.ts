@@ -1,7 +1,8 @@
 import { describeLocal, setupDynamo } from './localDynamo';
 import { APIGatewayProxyEvent } from 'aws-lambda';
+import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import { handler } from '../lambda/api';
-import { queryAll, saleKey } from '../lambda/store';
+import { db, table, queryAll, saleKey } from '../lambda/store';
 import { authenticate } from '../lambda/auth';
 
 jest.mock('../lambda/auth', () => ({
@@ -43,10 +44,12 @@ describeLocal('Sales API', () => {
 
   it('lets a manager create, update and remove stock with their identity in the audit log', async () => {
     auth.mockResolvedValue({ ...actor, role: 'manager' });
-    const { item } = await request('POST /inventory', { name: 'Tea', stock: 3, priceCents: 250 });
-    expect(item).toMatchObject({ name: 'Tea', stock: 3 });
+    const { item } = await request('POST /inventory', { name: 'Tea', category: 'DRINK', stock: 3, priceCents: 250 });
+    expect(item).toMatchObject({ name: 'Tea', stock: 3, category: 'DRINK' });
+    const { category, ...legacy } = item;
+    expect((await request('PUT /inventory', legacy)).status).toBe(409);
     const updated = await request('PUT /inventory', { ...item, stock: 6 });
-    expect(updated.item.stock).toBe(6);
+    expect(updated.item).toMatchObject({ stock: 6, category: 'DRINK' });
     expect(await request('DELETE /inventory', updated.item)).toMatchObject({ id: item.id });
     expect(await queryAll('AUDIT')).toContainEqual(expect.objectContaining({
       actor: actor.email, action: 'inventory.delete', target: item.id,
@@ -64,25 +67,38 @@ describeLocal('Sales API', () => {
     expect((await request('POST /sales', body)).salesData).toMatchObject({ totalAmount: 3.5, createdBy: actor.email });
     auth.mockResolvedValue({ ...actor, role: 'admin' });
     expect((await request('PUT /inventory', item)).status).toBe(409);
-    expect((await request('GET /inventory')).items[0].stock).toBe(0);
+    expect((await request('GET /inventory')).items).toContainEqual({ ...item, version: 2, stock: 0 });
   });
 
-  it('attributes sales and edits to the session and keeps the original amount', async () => {
-    const sale = { salesType: 'GAME', gameType: 'NORMAL', paymentType: 'CASH',
-      quantity: 2, totalAmount: 39.98, discount: 0, comment: '', createdBy: 'fake' };
-    const { salesData } = await request('POST /sales', sale);
-    expect(salesData.createdBy).toBe(actor.email);
+  it('records drinks with stock and a per-line price override, ignoring client totals', async () => {
+    auth.mockResolvedValue({ ...actor, role: 'manager' });
+    const { item } = await request('POST /inventory', { name: 'Water', category: 'DRINK', stock: 3, priceCents: 100 });
+    auth.mockResolvedValue(actor);
+    const line = { id: item.id, quantity: 2, unitPriceCents: 75, category: 'DRINK' };
+    const body = { salesType: 'INVENTORY', checkoutId: 'ccfd3108-a150-4a28-b055-83afa5266f09',
+      paymentType: 'CARD', totalAmount: 0, createdBy: 'fake' };
+    expect((await request('POST /sales', { ...body, items: [line] })).status).toBe(400);
+    const { salesData } = await request('POST /sales', { ...body, items: [{ ...line, reason: 'Staff' }] });
+    expect(salesData).toMatchObject({ type: 'DRINK', totalAmount: 1.5, createdBy: actor.email,
+      items: [{ ...line, priceCents: 100, reason: 'Staff' }] });
+    expect((await request('GET /inventory')).items).toContainEqual({ ...item, version: 2, stock: 1 });
+  });
+
+  it.each(['GAME', 'DRINK'])('rejects legacy %s checkouts but retains historical sale edits', async type => {
+    const sale = { gameType: type === 'GAME' ? 'NORMAL' : '', paymentType: 'CASH',
+      quantity: 2, totalAmount: 39.98, discount: 0, comment: '' };
+    expect((await request('POST /sales', { ...sale, salesType: type })).status).toBe(400);
+    const salesData = { ...saleKey(), ...sale, type };
+    await db.send(new PutCommand({ TableName: table, Item: salesData }));
     const edit = await request('PUT /sales', { ...salesData, totalAmount: 0, score: '50', comment: 'Nice!' });
     expect(edit.updatedSalesData).toMatchObject({ totalAmount: 39.98, score: '50', updatedBy: actor.email });
     expect((await request('GET /sales')).data).toContainEqual(edit.updatedSalesData);
     expect((await request('GET /sales', {}, '2026-02-30')).status).toBe(400);
     expect((await request('PUT /sales', { PK: 'USER', SK: '1234567890' })).status).toBe(400);
-    expect((await request('POST /sales', { ...sale, quantity: -1 })).status).toBe(400);
-    expect((await request('POST /sales', { ...sale, salesType: 'DRINK', gameType: '' })).status).toBe(201);
-    const log = await queryAll('AUDIT');
-    expect(log).toEqual(expect.arrayContaining([expect.objectContaining({ actor: actor.email, action: 'sales.update' })]));
     auth.mockResolvedValue({ ...actor, role: 'admin' });
-    expect((await request('GET /audit')).events.length).toBeGreaterThanOrEqual(3);
+    expect((await request('GET /audit')).events).toContainEqual(expect.objectContaining({
+      actor: actor.email, action: 'sales.update', target: salesData.PK + '/' + salesData.SK,
+    }));
   });
 
   it('keeps party bookings and payments separate from sales', async () => {
